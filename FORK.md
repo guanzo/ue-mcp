@@ -32,7 +32,8 @@ discovery files and start lock. Behaviour it cannot share with the TypeScript se
     cmd.exe /c "npm ci && npx tsc && npx tsx scripts/generate-default-config.ts && npx tsx scripts/generate-tool-metadata.ts"
     cmd.exe /c "node native\check-shim.mjs"         # native vs JS shim on a throwaway project, plus a daemon kill
     cmd.exe /c "node native\check-dialogs.mjs"      # opens an off-screen message box; scan and press vs PowerShell
-    cmd.exe /c "npm pack && npm install -g ue-mcp-<version>.tgz"
+    native/install.sh                                # npm pack + install -g, then copies the helpers in
+    native/install.sh --helpers-only                 # swap just the exes; safe while sessions run
 
 An MCP client then runs `%APPDATA%\npm\node_modules\ue-mcp\native\win32-x64\ue-mcp-shim.exe <uproject>`.
 

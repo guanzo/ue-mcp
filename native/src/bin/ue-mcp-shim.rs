@@ -911,7 +911,26 @@ fn configured_in_process(project_dir: &str) -> bool {
     false
 }
 
+/// Rust's spawn on Windows passes every inheritable handle on, and the client's pipes are inheritable: a daemon
+/// started from here would hold the client's stdio open for its whole life. Node passes only the stdio it is given.
+#[cfg(windows)]
+fn keep_stdio_to_self() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let h = GetStdHandle(which);
+            if !h.is_null() && h != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+#[cfg(not(windows))]
+fn keep_stdio_to_self() {}
+
 fn main() {
+    keep_stdio_to_self();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some(SPAWN_FLAG) {
         std::process::exit(trampoline(&args[1..]));

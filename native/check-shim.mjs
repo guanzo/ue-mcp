@@ -77,7 +77,7 @@ const discovery = () => {
 const strip = (m) => JSON.stringify({ ...m, id: undefined });
 
 try {
-  const shimExe = path.join(root, "native", "win32-x64", "ue-mcp-shim.exe");
+  const shimExe = process.env.SHIM_EXE ?? path.join(root, "native", "win32-x64", "ue-mcp-shim.exe");
   console.log(`project ${uproject}`);
 
   // Cold: the native shim starts the daemon itself.
@@ -119,9 +119,12 @@ try {
   check(discovery().pid !== before, `a new daemon runs (pid ${before} -> ${discovery().pid})`);
   const call2 = await rust.s.request(12, "tools/call", { name: "tools", arguments: { action: "list_categories" } });
   check(strip(call2) === strip(rust.call), "tool call after reconnect gives the same answer");
+  // The daemons this shim started live on; they must not hold the client's end of its stdout.
+  const stdoutClosed = new Promise((r) => rust.s.child.stdout.once("close", () => r(true)));
   rust.s.child.stdin.end();
   await new Promise((r) => rust.s.child.once("exit", r));
   check(true, "native shim exits when stdin closes");
+  check(await Promise.race([stdoutClosed, new Promise((r) => setTimeout(() => r(false), 5000))]), "its stdout closes although the daemon it started runs on");
 } catch (e) {
   check(false, String(e?.stack ?? e));
 } finally {
