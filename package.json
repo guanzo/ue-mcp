@@ -29,6 +29,7 @@
   },
   "files": [
     "dist",
+    "native/win32-x64",
     "plugin",
     "skills",
     "schemas",

@@ -28,6 +28,7 @@ import * as log from "../core/log.js";
 import { readEnv } from "../core/env.js";
 import { powershellEnv } from "../core/powershell-env.js";
 import { extractProjectPath, sameProjectFile } from "./engine-observer.js";
+import { packageRoot } from "../core/package-root.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -378,6 +379,17 @@ $label = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64Stri
 `;
 }
 
+/**
+ * Fork: the native scanner (native/), which does what the scripts above do
+ * without a resident PowerShell. Null when it is not installed, or when
+ * UE_MCP_NATIVE_DIALOG_HELPER=powershell asks for the scripts.
+ */
+function nativeHelper(): string | null {
+  if (process.platform !== "win32" || (process.env.UE_MCP_NATIVE_DIALOG_HELPER ?? "").toLowerCase() === "powershell") return null;
+  const exe = path.join(packageRoot(), "native", "win32-x64", "ue-mcp-dialogs.exe");
+  return fs.existsSync(exe) ? exe : null;
+}
+
 function encoded(script: string): string {
   return Buffer.from(script, "utf16le").toString("base64");
 }
@@ -498,11 +510,14 @@ export class NativeDialogWatcher {
   private spawnScan(): void {
     let child: ChildProcess;
     try {
-      child = spawn(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded(watchScript(process.pid, this.intervalMs, this.processNames))],
-        { windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: powershellEnv() },
-      );
+      const helper = nativeHelper();
+      child = helper
+        ? spawn(helper, ["watch", String(process.pid), String(Math.trunc(this.intervalMs)), this.processNames.join(",")], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+        : spawn(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded(watchScript(process.pid, this.intervalMs, this.processNames))],
+          { windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: powershellEnv() },
+        );
     } catch (e) {
       log.debug("native-dialogs", "could not start the window scan", e);
       return;
@@ -635,11 +650,15 @@ export async function pressNativeDialog(
   }
   if (process.platform !== "win32") return { pressed: false, closed: false, error: "Native dialogs can only be pressed on Windows." };
   try {
-    const { stdout } = await execFileAsync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded(pressScript(listed.hwnd, listed.pid, button, opts.waitMs ?? 5000))],
-      { timeout: 30_000, windowsHide: true, env: powershellEnv() },
-    );
+    const helper = nativeHelper();
+    const waitMs = Math.trunc(opts.waitMs ?? 5000);
+    const { stdout } = helper
+      ? await execFileAsync(helper, ["press", BigInt(listed.hwnd).toString(), String(Math.trunc(listed.pid)), Buffer.from(button, "utf-8").toString("base64"), String(waitMs)], { timeout: 30_000, windowsHide: true })
+      : await execFileAsync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded(pressScript(listed.hwnd, listed.pid, button, waitMs))],
+        { timeout: 30_000, windowsHide: true, env: powershellEnv() },
+      );
     const code = Number(stdout.trim().split(/\r?\n/).pop());
     const result = PRESS_CODES[code] ?? { pressed: false, closed: false, error: `The press script answered ${JSON.stringify(stdout.trim())}.` };
     if (result.closed) watcher.forget(listed.hwnd);
