@@ -37,10 +37,26 @@ discovery files and start lock. Behaviour it cannot share with the TypeScript se
 
 An MCP client then runs `%APPDATA%\npm\node_modules\ue-mcp\native\win32-x64\ue-mcp-shim.exe <uproject>`.
 
-## Rebasing on a new upstream release
+## Following upstream
 
-    git fetch upstream --tags && git rebase --onto vX.Y.Z vOLD fork/rust-helpers
+`native/sync-upstream.sh check` runs daily from pm2 (`ue-mcp-fork-sync` in `~/.agents/pm2/jobs.wsl.config.js`).
+When upstream has a stable release (vX.Y.Z, no betas) this branch lacks, it queues `sync-upstream.sh run` as a
+jobq job with `--brief`: merge, build, both checks, install, push, and a summary.md the morning brief reports. A
+failure resets the branch, leaves the install alone and records the tag in `.local/sync-upstream/failed`, so it isn't
+retried until a newer release or until that file is removed. The bridge plugin in each Unreal project is not
+updated; the summary says when it is behind.
+
+The release notice and `ue-mcp update` are off here (`src/core/fork.ts`): npm's ue-mcp is upstream without the
+helpers. `ue-mcp update <project> --apply-only` still installs this build's bridge.
+
+## Merging a new upstream release by hand
+
+    git fetch upstream --tags && git merge vX.Y.Z
 
 Then check `src/daemon/shim.ts`, `src/daemon/discovery.ts`, `src/daemon/start-lock.ts` and
 `src/editor/native-dialogs.ts` for changes the Rust side must follow (`git diff vOLD vX.Y.Z -- <those>`), bump
 `SUPPORTED_PROTOCOL_VERSIONS` in the shim if the MCP SDK changed it, and run both checks.
+
+Known for 1.4.16: a trial merge of upstream's 1.4.16-beta.18 (2026-12-08) fails the shim check. The warm native
+`initialize` comes back without instructions after 20 s, and killing the daemon doesn't bring up a new one. Port
+those changes before that release installs.
