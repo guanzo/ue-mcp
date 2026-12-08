@@ -27,7 +27,8 @@ const NO_STARTER_GRACE: Duration = Duration::from_secs(20);
 const NPX_STARTER_GRACE: Duration = Duration::from_secs(90);
 const DAEMON_LOST: i64 = -32001;
 const SHIM_INITIALIZE_ID: &str = "ue-mcp-shim-initialize";
-const DAEMON_API_VERSION: i64 = 1;
+/// Used only when the package's own contract can't be read; see Pkg::daemon_api_version.
+const DAEMON_API_VERSION_FALLBACK: i64 = 1;
 const START_LOCK_STALE: Duration = Duration::from_secs(5 * 60);
 const UNREADABLE_LOCK_GRACE: Duration = Duration::from_secs(10);
 const NPX_AGE_GATE_OVERRIDE: &str = "--min-release-age=0";
@@ -64,6 +65,7 @@ struct Pkg {
     root: PathBuf,
     version: String,
     node: PathBuf,
+    daemon_api_version: i64,
 }
 
 impl Pkg {
@@ -80,7 +82,8 @@ impl Pkg {
             .and_then(|v| v.get("version")?.as_str().map(String::from))
             .unwrap_or_else(|| "0.0.0".into());
         let node = std::env::var_os("UE_MCP_NODE").map(PathBuf::from).or_else(find_node).ok_or("node was not found on PATH")?;
-        Ok(Pkg { root, version, node })
+        let daemon_api_version = read_daemon_api_version(&root).unwrap_or(DAEMON_API_VERSION_FALLBACK);
+        Ok(Pkg { root, version, node, daemon_api_version })
     }
 
     fn entry(&self) -> PathBuf {
@@ -97,6 +100,14 @@ impl Pkg {
         };
         p.exists().then_some(p)
     }
+}
+
+/// The package's DAEMON_API_VERSION, read from its compiled contract so an upstream bump (1.4.16 went 1 -> 2) needs no
+/// rebuild: a shim with a stale number rejects every daemon it starts and falls back to serving in process.
+fn read_daemon_api_version(root: &Path) -> Option<i64> {
+    let js = std::fs::read_to_string(root.join("dist").join("contract").join("daemon.js")).ok()?;
+    let rest = &js[js.find("DAEMON_API_VERSION = ")? + "DAEMON_API_VERSION = ".len()..];
+    rest[..rest.find(|c: char| !c.is_ascii_digit())?].parse().ok()
 }
 
 fn find_node() -> Option<PathBuf> {
@@ -483,7 +494,7 @@ async fn ensure_daemon(pkg: &Pkg, uproject: &str) -> Result<Discovery, String> {
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
         if let Some(d) = read_answering_discovery(&project_dir).await {
-            if d.api_version == DAEMON_API_VERSION && compare_versions(&d.version, &want).is_ge() {
+            if d.api_version == pkg.daemon_api_version && compare_versions(&d.version, &want).is_ge() {
                 return Ok(d);
             }
         }
@@ -838,6 +849,10 @@ async fn connect_daemon(
     let mut req = format!("ws://127.0.0.1:{}/v1/mcp", d.port).into_client_request().map_err(|e| e.to_string())?;
     req.headers_mut().insert("authorization", format!("Bearer {}", d.token).parse().map_err(|_| "bad token")?);
     req.headers_mut().insert("x-ue-mcp-client", client.parse().unwrap_or_else(|_| "stdio-shim".parse().unwrap()));
+    // A subagent with its own connection names its primary (upstream #2075).
+    if let Some(parent) = std::env::var("UE_MCP_PARENT_SESSION").ok().filter(|p| !p.is_empty()).and_then(|p| p.parse().ok()) {
+        req.headers_mut().insert("x-ue-mcp-parent", parent);
+    }
     let (ws, _) = tokio_tungstenite::connect_async(req).await.map_err(|e| e.to_string())?;
     let (mut sink, mut stream) = ws.split();
     let (btx, mut brx) = mpsc::unbounded_channel::<String>();

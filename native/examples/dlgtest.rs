@@ -30,8 +30,23 @@ fn main() {
         }
         CallNextHookEx(std::ptr::null_mut(), code, w, l)
     }
+    // The off-screen move above doesn't always hold (the box has shown up centered on a monitor). Once the box has
+    // laid itself out, make it fully transparent and move it again; it stays a real dialog for the watcher.
+    unsafe extern "system" fn after(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let m = &*(l as *const CWPRETSTRUCT);
+            if m.message == WM_INITDIALOG {
+                let ex = GetWindowLongPtrW(m.hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(m.hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+                SetLayeredWindowAttributes(m.hwnd, 0, 0, LWA_ALPHA);
+                SetWindowPos(m.hwnd, std::ptr::null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        CallNextHookEx(std::ptr::null_mut(), code, w, l)
+    }
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     unsafe { SetWindowsHookExW(WH_CBT, Some(hook), std::ptr::null_mut(), GetCurrentThreadId()) };
+    unsafe { SetWindowsHookExW(WH_CALLWNDPROCRET, Some(after), std::ptr::null_mut(), GetCurrentThreadId()) };
     let code = unsafe { MessageBoxW(std::ptr::null_mut(), w("Assertion failed: shim check\r\nSecond line").as_ptr(), w("Message").as_ptr(), MB_RETRYCANCEL | MB_ICONWARNING) };
     std::process::exit(code);
 }

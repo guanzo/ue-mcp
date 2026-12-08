@@ -25,6 +25,8 @@ discovery files and start lock. Behaviour it cannot share with the TypeScript se
 - Any other command line (CLI commands, flags, several projects, `server.mode: in-process`) is handed to
   `node dist/index.js` unchanged.
 - The bridge-version rule reads the plugin's install marker but not a live editor's instance record.
+- The daemon API version it accepts is read from the package's `dist/contract/daemon.js`, so an upstream bump
+  (1.4.16 went 1 -> 2) needs no rebuild.
 
 ## Build, check, install (Windows, from WSL)
 
@@ -56,7 +58,3 @@ helpers. `ue-mcp update <project> --apply-only` still installs this build's brid
 Then check `src/daemon/shim.ts`, `src/daemon/discovery.ts`, `src/daemon/start-lock.ts` and
 `src/editor/native-dialogs.ts` for changes the Rust side must follow (`git diff vOLD vX.Y.Z -- <those>`), bump
 `SUPPORTED_PROTOCOL_VERSIONS` in the shim if the MCP SDK changed it, and run both checks.
-
-Known for 1.4.16: a trial merge of upstream's 1.4.16-beta.18 (2026-12-08) fails the shim check. The warm native
-`initialize` comes back without instructions after 20 s, and killing the daemon doesn't bring up a new one. Port
-those changes before that release installs.
