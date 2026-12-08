@@ -27,6 +27,7 @@ import { createRuntime, type Runtime } from "../server/runtime.js";
 import { toToolResult } from "../server/server-dispatch.js";
 import type { InProcessCallOptions } from "../server/call-options.js";
 import { startVersionCheck } from "../core/version-check.js";
+import { IS_FORK } from "../core/fork.js";
 import { createMcpServer } from "../server/mcp-server.js";
 import { startFlowHttpServer } from "../flow/http-server.js";
 import {
@@ -327,7 +328,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     });
   };
   const updateTimers: NodeJS.Timeout[] = [];
-  if (readEnv("disableUpdateCheck") !== "1") {
+  if (!IS_FORK && readEnv("disableUpdateCheck") !== "1") {
     updateTimers.push(setTimeout(lookForUpdate, 60_000), setInterval(lookForUpdate, 6 * 60 * 60_000));
     for (const t of updateTimers) t.unref();
   }

@@ -4,20 +4,23 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
-version="$(node -p "require('./package.json').version" 2>/dev/null || grep -m1 '"version"' package.json | sed 's/.*"\([^"]*\)",*/\1/')"
-global="$(wslpath "$(cmd.exe /c "npm.cmd root -g" 2>/dev/null | tr -d '\r')")/ue-mcp"
+version="$(grep -m1 '"version"' package.json | sed 's/.*"\([^"]*\)",*/\1/')"
+root="$(wslpath "$(cmd.exe /c "npm.cmd root -g" 2>/dev/null | tr -d '\r')")"
+global="$root/ue-mcp"
 helpers="$global/native/win32-x64"
-# Live sessions run the installed shim and a running exe can't be replaced, only renamed:
-# with --helpers-only just the helpers are swapped, which is safe while sessions run.
+# Live sessions and daemons run the installed helpers. Windows won't delete a running exe but will move it, so
+# they go to a folder beside the package before npm replaces it; whatever has stopped since is cleared next time.
+parked="$root/.ue-mcp-running-helpers"
+mkdir -p "$parked"
+find "$parked" -name '*.exe' -exec trash {} \; 2>/dev/null || true
+for f in "$helpers"/*.exe; do
+  [ -e "$f" ] && mv "$f" "$parked/$(basename "$f" .exe).$(date +%s%N).exe"
+done
 if [ "${1:-}" != "--helpers-only" ]; then
   cmd.exe /c "npm.cmd pack --ignore-scripts" >/dev/null
   cmd.exe /c "npm.cmd install -g --no-audit --no-fund ue-mcp-$version.tgz"
   rm -f "ue-mcp-$version.tgz"
 fi
 mkdir -p "$helpers"
-for exe in ue-mcp-shim ue-mcp-dialogs; do
-  [ -f "$helpers/$exe.old.exe" ] && trash "$helpers/$exe.old.exe" 2>/dev/null || true
-  [ -f "$helpers/$exe.exe" ] && mv "$helpers/$exe.exe" "$helpers/$exe.old.exe"
-  cp "native/win32-x64/$exe.exe" "$helpers/$exe.exe"
-done
+cp native/win32-x64/ue-mcp-shim.exe native/win32-x64/ue-mcp-dialogs.exe "$helpers/"
 echo "installed $version at $(wslpath -w "$global")"

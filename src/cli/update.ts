@@ -18,6 +18,7 @@ import { applyUpdate, newerBridgeMessage, repinClientConfigs } from "../editor/b
 import { recordPendingBuild } from "../editor/pending-build.js";
 import { RESET, BOLD, RED, CYAN, YELLOW, ok, fail, info as step } from "../terminal/ansi.js";
 import type { CliUsage } from "./cli-main.js";
+import { FORK_UPDATE_MESSAGE, IS_FORK } from "../core/fork.js";
 
 
 /** npm's stdout, or null when it did not run cleanly. */
@@ -158,6 +159,11 @@ async function update(argv: string[]) {
     ok(said);
     for (const config of result.repinned) ok(`Pinned ${config} to ue-mcp@${result.version}`);
     return;
+  }
+
+  if (IS_FORK) {
+    fail(FORK_UPDATE_MESSAGE);
+    process.exit(1);
   }
 
   console.log("");

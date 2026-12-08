@@ -19,6 +19,7 @@ import { warn, debug } from "./log.js";
 import { userDir } from "./user-dir.js";
 import { compareVersions, parseVersion } from "./semver.js";
 import { readEnv } from "./env.js";
+import { IS_FORK } from "./fork.js";
 import { PLAIN_SEMVER_RE, runNpmSync } from "./safe-spawn.js";
 
 /**
@@ -217,6 +218,7 @@ function buildNotice(current: string, latest: string): string {
  * locked-down environments, tests).
  */
 export function startVersionCheck(currentVersion: string): void {
+  if (IS_FORK) return;
   if (readEnv("disableUpdateCheck") === "1") return;
 
   void (async () => {

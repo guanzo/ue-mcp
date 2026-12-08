@@ -186,3 +186,6 @@ tests/.shards/
 release-logs/
 # PowerShell module cache a Windows test run can drop in the repo root (#1956)
 /Microsoft/
+
+# Fork: agent scratch and the upstream sync state
+.local/
