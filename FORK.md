@@ -41,7 +41,7 @@ An MCP client then runs `%APPDATA%\npm\node_modules\ue-mcp\native\win32-x64\ue-m
 
 ## Following upstream
 
-`native/sync-upstream.sh check` runs daily from pm2 (`ue-mcp-fork-sync` in `~/.agents/pm2/jobs.wsl.config.js`).
+`native/sync-upstream.sh check` runs daily from pm2 (`ue-mcp-fork-sync` in `~/.agents/config/jobs.wsl.config.js`).
 When upstream has a stable release (vX.Y.Z, no betas) this branch lacks, it queues `sync-upstream.sh run` as a
 jobq job with `--brief`: merge, build, both checks, install, push, and a summary.md the morning brief reports. A
 failure resets the branch, leaves the install alone and records the tag in `.local/sync-upstream/failed`, so it isn't
