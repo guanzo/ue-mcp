@@ -9,6 +9,8 @@ set -euo pipefail
 proj="$(cd "$1" && pwd)"
 ver="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$APPDATA/npm/node_modules/ue-mcp/package.json" | head -1)"
 plugin=Plugins/UE_MCP_Bridge
+# The network drops now and then (a failed DNS lookup once cost a finished build its PR): try a few times.
+retry() { local i; for i in 1 2 3 4 5; do "$@" && return 0; sleep 60; done; return 1; }
 have() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$1/$plugin/.ue-mcp-install.json" 2>/dev/null; }
 
 cd "$proj"
@@ -16,7 +18,7 @@ cd "$proj"
 remote="$(git remote get-url origin 2>/dev/null || true)"
 base=main
 if [ -n "$remote" ]; then
-  git fetch -q origin main
+  retry git fetch -q origin main
   base=origin/main
 fi
 [ "$(git show "$base:$plugin/.ue-mcp-install.json" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')" = "$ver" ] \
@@ -39,8 +41,8 @@ git commit -q -m "build(deps): update the ue-mcp bridge plugin to $ver" \
 
 done_msg=""
 if [ -n "$remote" ]; then
-  git push -q -u origin "$name"
-  url="$(gh pr create --base main --head "$name" --title "build(deps): update the ue-mcp bridge plugin to $ver" \
+  retry git push -q -u origin "$name" || { echo "$proj: couldn't push $name (worktree kept: $wt)"; exit 1; }
+  url="$(retry gh pr create --base main --head "$name" --title "build(deps): update the ue-mcp bridge plugin to $ver" \
     --body "Automatic update of the vendored ue-mcp editor plugin to $ver, the version ue-mcp-fork now runs. The
 editor built with it in a fresh worktree before this PR was opened.")"
   done_msg="$proj: plugin $ver built; PR $url"
