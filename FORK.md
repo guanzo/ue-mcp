@@ -45,8 +45,14 @@ An MCP client then runs `%APPDATA%\npm\node_modules\ue-mcp\native\win32-x64\ue-m
 When upstream has a stable release (vX.Y.Z, no betas) this branch lacks, it queues `sync-upstream.sh run` as a
 jobq job with `--brief`: merge, build, both checks, install, push, and a summary.md the morning brief reports. A
 failure resets the branch, leaves the install alone and records the tag in `.local/sync-upstream/failed`, so it isn't
-retried until a newer release or until that file is removed. The bridge plugin in each Unreal project is not
-updated; the summary says when it is behind.
+retried until a newer release or until that file is removed.
+
+Then the bridge plugin in each project listed in the script (`projects=`) moves to the installed version through
+`native/update-project.sh` (run in Windows Git Bash): a fresh worktree off main, `ue-mcp update --apply-only`
+(which builds the editor), a commit, then a PR when the project has a GitHub remote (its reviewer merges) or a
+fast-forward of local main when it doesn't. The main checkout and open editors are never touched. On days with no
+new release, `check` queues `sync-upstream.sh projects` when a project's main still has an older plugin. A failed
+project is recorded in `.local/sync-upstream/project-failed` and not retried for that version.
 
 The release notice and `ue-mcp update` are off here (`src/core/fork.ts`): npm's ue-mcp is upstream without the
 helpers. `ue-mcp update <project> --apply-only` still installs this build's bridge.
