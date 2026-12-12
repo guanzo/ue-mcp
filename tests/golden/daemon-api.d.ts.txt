@@ -1,8 +1,8 @@
 // Recorded by tests/unit/daemon-contract.test.ts (npm run golden:record). Do not edit by hand.
 
 // ── contract/daemon.ts ──
-export declare const DAEMON_API_VERSION = 1;
-export declare const EXTENSION_API_VERSION = 3;
+export declare const DAEMON_API_VERSION = 2;
+export declare const EXTENSION_API_VERSION = 4;
 export declare const EXTENSION_API_MIN_VERSION = 1;
 export interface ApiVersionRange {
     min: number;
@@ -12,12 +12,12 @@ export declare function apiVersionsOverlap(a: ApiVersionRange, b: ApiVersionRang
 export declare const DAEMON_API_RANGE: ApiVersionRange;
 export declare const EXTENSION_API_RANGE: ApiVersionRange;
 export declare function extensionApiSupported(min: number, max: number): boolean;
-export declare const DAEMON_FEATURES: readonly ["checkpoints", "checkpoints.assetDiff", "skills", "context.projection", "actions.effects", "install.pendingBuild", "editor.rebuild", "ui.scopedKeys", "ui.extensions", "flows.stepApproval", "sessions.access", "journal", "tools.categories", "leases", "dialogs.native"];
+export declare const DAEMON_FEATURES: readonly ["checkpoints", "checkpoints.assetDiff", "skills", "context.projection", "actions.effects", "install.pendingBuild", "editor.rebuild", "ui.scopedKeys", "ui.extensions", "flows.stepApproval", "sessions.access", "journal", "tools.categories", "leases", "dialogs.native", "events.pie", "install.engineMismatch", "editor.consent", "hub", "plugins.ui"];
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
 export declare const DAEMON_FEATURES_BEYOND_ROUTES: {
     readonly [F in DaemonFeature]?: string;
 };
-export declare const EXTENSION_FEATURES: readonly ["callAction.dialogPrompt", "callAction.elicit", "callAction.access", "callAction.signal", "checkpoints", "checkpoints.assetDiff", "events.dialog", "events.script", "models.provider", "modes", "modes.playtest", "skills", "context.projection", "actions.effects", "extension.versions", "ui.scopedKeys", "ui.extensions", "extension.services", "flows.stepApproval", "dialogs.native", "permissions"];
+export declare const EXTENSION_FEATURES: readonly ["callAction.dialogPrompt", "callAction.elicit", "callAction.access", "callAction.signal", "checkpoints", "checkpoints.assetDiff", "events.dialog", "models.provider", "modes", "modes.playtest", "skills", "context.projection", "actions.effects", "extension.versions", "ui.scopedKeys", "ui.extensions", "extension.services", "flows.stepApproval", "dialogs.native", "permissions", "events.pie", "callAction.session", "editor.consent", "hub"];
 export type ExtensionFeature = (typeof EXTENSION_FEATURES)[number];
 export declare const EXTENSION_FEATURE_MEMBERS: {
     readonly [F in ExtensionFeature]: keyof DaemonExtensionApi;
@@ -144,6 +144,60 @@ export declare const DAEMON_ROUTES: {
         readonly feature?: DaemonFeature;
         readonly summary: string;
     };
+    readonly "disruptions.list": {
+        readonly method: "GET";
+        readonly path: "/v1/disruptions";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.request": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.participant": {
+        readonly method: "ANY";
+        readonly path: "/v1/disruptions/participants/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.hold": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/participants/:id/hold";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.release": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/participants/:id/release";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.vote": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/:id/vote";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.confirm": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/:id/confirm";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.approve": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/:id/approve";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "disruptions.deny": {
+        readonly method: "POST";
+        readonly path: "/v1/disruptions/:id/deny";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
     readonly "checkpoints.state": {
         readonly method: "GET";
         readonly path: "/v1/checkpoints";
@@ -222,6 +276,252 @@ export declare const DAEMON_ROUTES: {
         readonly feature?: DaemonFeature;
         readonly summary: string;
     };
+    readonly "hub.overview": {
+        readonly method: "GET";
+        readonly path: "/v1/hub";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.clips": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/clips";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.clip": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/clips/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.clip.create": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/clips";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.clip.put": {
+        readonly method: "PUT";
+        readonly path: "/v1/hub/clips/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.clip.delete": {
+        readonly method: "DELETE";
+        readonly path: "/v1/hub/clips/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.record.start": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/record/start";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.record.stop": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/record/stop";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.record.state": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/record";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.arrangements": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/arrangements";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.arrangement": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/arrangements/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.arrangement.create": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/arrangements";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.arrangement.put": {
+        readonly method: "PUT";
+        readonly path: "/v1/hub/arrangements/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.arrangement.delete": {
+        readonly method: "DELETE";
+        readonly path: "/v1/hub/arrangements/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.performers": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/performers";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.play": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/play";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.play.state": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/play";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.play.stop": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/play/stop";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.tests": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/tests";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.test": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/tests/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suites": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/suites";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/suites/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite.create": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/suites";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite.put": {
+        readonly method: "PUT";
+        readonly path: "/v1/hub/suites/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite.delete": {
+        readonly method: "DELETE";
+        readonly path: "/v1/hub/suites/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite.quarantine": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/suites/:id/quarantine";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.suite.flaky": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/suites/:id/flaky";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.runs": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/runs";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.run": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/runs/:runId";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.run.verdict": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/runs/:runId/verdict";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.run.stop": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/runs/:runId/stop";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.queue": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/queue";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.queue.add": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/queue";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.queue.remove": {
+        readonly method: "DELETE";
+        readonly path: "/v1/hub/queue/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.queue.pause": {
+        readonly method: "PUT";
+        readonly path: "/v1/hub/queue/paused";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.lease": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/lease";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.release": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/release";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.schedules": {
+        readonly method: "GET";
+        readonly path: "/v1/hub/schedules";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.schedule.create": {
+        readonly method: "POST";
+        readonly path: "/v1/hub/schedules";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.schedule.update": {
+        readonly method: "PUT";
+        readonly path: "/v1/hub/schedules/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "hub.schedule.delete": {
+        readonly method: "DELETE";
+        readonly path: "/v1/hub/schedules/:id";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
     readonly "tools.list": {
         readonly method: "GET";
         readonly path: "/v1/tools";
@@ -288,6 +588,24 @@ export declare const DAEMON_ROUTES: {
         readonly feature?: DaemonFeature;
         readonly summary: string;
     };
+    readonly "plugins.ui": {
+        readonly method: "GET";
+        readonly path: "/v1/plugins/ui";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "plugins.ui.view": {
+        readonly method: "GET";
+        readonly path: "/v1/plugins/ui/view";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
+    readonly "plugins.ui.call": {
+        readonly method: "POST";
+        readonly path: "/v1/plugins/ui/call";
+        readonly feature?: DaemonFeature;
+        readonly summary: string;
+    };
     readonly flows: {
         readonly method: "ANY";
         readonly path: "/v1/flows/*";
@@ -327,8 +645,20 @@ export declare const DAEMON_HEADERS: {
     readonly client: "x-ue-mcp-client";
     readonly access: "x-ue-mcp-access";
     readonly flowToken: "x-ue-mcp-token";
+    readonly parent: "x-ue-mcp-parent";
+    readonly via: "x-ue-mcp-via";
 };
-export declare const DAEMON_EVENT_TYPES: readonly ["daemon.started", "daemon.stopping", "editor.connected", "editor.disconnected", "editor.operation", "client.connected", "client.disconnected", "call.started", "call.finished", "session.access", "leases.released", "plugins.changed", "update.available", "update.staged", "update.building", "update.applied", "update.failed", "dialog.opened", "dialog.updated", "dialog.answered", "dialog.delegated", "dialog.closed", "flow.run_started", "flow.step_started", "flow.step_completed", "flow.step_failed", "flow.run_completed", "script.run_started", "script.step_started", "script.step_acted", "script.step_passed", "script.step_failed", "script.verdict_requested", "script.verdict", "script.run_finished", "checkpoint.created", "checkpoint.restored", "checkpoints.toggled", "checkpoints.cleared"];
+export declare const DAEMON_EVENT_TYPES: readonly ["daemon.started", "daemon.stopping", "editor.connected", "editor.disconnected", "editor.operation", "client.connected", "client.disconnected", "call.started", "call.finished", "session.access", "leases.released", "plugins.changed", "plugins.ui.changed", "update.available", "update.staged", "update.building", "update.applied", "update.failed", "dialog.opened", "dialog.updated", "dialog.answered", "dialog.delegated", "dialog.closed", "flow.run_started", "flow.step_started", "flow.step_completed", "flow.step_failed", "flow.run_completed", "checkpoint.created", "checkpoint.restored", "checkpoints.toggled", "checkpoints.cleared", "pie.started", "pie.ended", "pie.paused", "pie.resumed", "disruption.requested", "disruption.updated", "disruption.hold", "hub.changed", "hub.lease"];
+export declare const PIE_STATES: readonly ["started", "ended", "paused", "resumed"];
+export type PieState = (typeof PIE_STATES)[number];
+export interface PieEventData {
+    editor: string;
+    state: PieState;
+    simulate: boolean;
+    at: string;
+    resync?: boolean;
+    paused?: boolean;
+}
 export type DaemonEventType = (typeof DAEMON_EVENT_TYPES)[number];
 export declare const DAEMON_GAP_EVENT = "gap";
 export interface DaemonEvent {
@@ -456,6 +786,55 @@ export type DialogBlock = {
     checked?: Array<boolean | null>;
     items?: Array<number | null>;
 };
+export interface DialogForm {
+    tables: Array<{
+        columns: string[];
+        rows: Array<{
+            id: string;
+            cells: string[];
+            checked: boolean | null;
+            enabled: boolean;
+        }>;
+    }>;
+    checkboxes: Array<{
+        id: string;
+        label: string;
+        checked: boolean;
+        enabled: boolean;
+    }>;
+    textFields: Array<{
+        index: number;
+        label: string;
+        value: string;
+        hint?: string;
+        readOnly: boolean;
+        enabled: boolean;
+    }>;
+    combos: Array<{
+        index: number;
+        label: string;
+        value: string;
+        enabled: boolean;
+        optionsReadable?: boolean;
+        options?: string[];
+    }>;
+}
+export type DialogFormSet = {
+    row: string;
+    checked: boolean;
+} | {
+    checkbox: string;
+    checked: boolean;
+} | {
+    textField: number;
+    text: string;
+} | {
+    combo: number;
+    option: string;
+} | {
+    combo: number;
+    optionIndex: number;
+};
 export interface DialogPromptRequest extends ElicitParams {
     dialog: {
         editor: string;
@@ -469,6 +848,7 @@ export interface DialogPromptRequest extends ElicitParams {
             checked: boolean;
         }>;
         blocks?: DialogBlock[];
+        form?: DialogForm;
         native?: {
             hwnd: string;
             pid: number;
@@ -496,6 +876,7 @@ export interface DialogEventData {
         checked: boolean;
     }>;
     blocks?: DialogBlock[];
+    form?: DialogForm;
     mode?: "auto" | "interactive" | "defer";
     button?: string;
     via?: "prompt" | "action" | "person";
@@ -539,6 +920,51 @@ export interface McpSessionInfo {
     client: string;
     connectedAt: string;
     access: "read-write" | "read-only";
+}
+export type EditorDisruptionOp = "stop" | "restart" | "rebuild" | "build" | "live_coding";
+export interface EditorDisruptionAnswer {
+    session: string;
+    label: string;
+    parent?: string;
+    answer: "go" | "wait_until_released" | "block" | "unanswered";
+    reason: string;
+    auto: boolean;
+    touched?: string[];
+}
+export interface EditorDisruptionRequest {
+    id: string;
+    op: EditorDisruptionOp;
+    action: string;
+    requester: {
+        id: string;
+        label: string;
+        parent?: string;
+    };
+    reason?: string;
+    state: "pending" | "confirm" | "blocked" | "approved" | "done" | "denied" | "expired";
+    createdAt: string;
+    expiresAt: string;
+    answers: EditorDisruptionAnswer[];
+    self: {
+        attestationRequired: boolean;
+        attested: "none" | "paused" | null;
+        inflight: string[];
+    };
+    override?: {
+        decision: "approve" | "deny";
+        by: string;
+        at: string;
+    };
+}
+export interface EditorOperationOptions {
+    session?: {
+        id: string;
+        label?: string;
+        parent?: string;
+    };
+    subagents?: "none" | "paused";
+    reason?: string;
+    person?: boolean;
 }
 export interface UiManifest {
     name: string;
@@ -589,6 +1015,66 @@ export interface DaemonHealth {
     features?: readonly string[];
     sessions?: McpSessionInfo[];
 }
+export interface PluginUiCsp {
+    connectDomains: string[];
+    resourceDomains: string[];
+    frameDomains: string[];
+    baseUriDomains: string[];
+}
+export interface PluginUiMeta {
+    csp?: PluginUiCsp;
+    permissions?: Partial<Record<"camera" | "microphone" | "geolocation" | "clipboardWrite", Record<string, never>>>;
+    prefersBorder?: boolean;
+}
+export interface PluginUiViewInfo {
+    uri: string;
+    name: string;
+    title?: string;
+    mimeType: string;
+    hash: string;
+    prefersBorder?: boolean;
+    csp?: PluginUiCsp;
+    permissions: NonNullable<PluginUiMeta["permissions"]>;
+}
+export interface PluginUiButton {
+    id: string;
+    label: string;
+    view: string;
+}
+export interface PluginUiInfo {
+    plugin: string;
+    displayName: string | null;
+    version: string;
+    actionPrefix: string;
+    views: PluginUiViewInfo[];
+    buttons: PluginUiButton[];
+}
+export interface PluginUiList {
+    proxy: {
+        origin: string;
+        url: string;
+    } | null;
+    plugins: PluginUiInfo[];
+}
+export interface PluginUiViewResource {
+    uri: string;
+    mimeType: string;
+    text: string;
+    hash: string;
+    _meta: {
+        ui: PluginUiMeta;
+    };
+}
+export interface PluginUiCallRequest {
+    uri: string;
+    action: string;
+    args?: Record<string, unknown>;
+}
+export type PluginUiCallRefusal = "bad_request" | "unknown_view" | "unknown_action" | "not_own_action" | "not_app_visible";
+export interface PluginUiChangedData {
+    hash: string;
+    restartRequired: boolean;
+}
 export type InstallKind = "source" | "binary";
 export interface InstallMarker {
     kind: InstallKind;
@@ -632,9 +1118,20 @@ export interface EngineStatus {
     buildTool: string | null;
 }
 export interface InstallProblem {
-    code: "no_engine" | "no_toolchain" | "bridge_not_deployed" | "bridge_not_enabled" | "bridge_never_compiled" | "bridge_build_stale" | "bridge_version_mismatch";
+    code: "no_engine" | "no_toolchain" | "bridge_not_deployed" | "bridge_not_enabled" | "bridge_never_compiled" | "bridge_build_stale" | "bridge_version_mismatch" | "bridge_engine_mismatch";
     what: string;
     fix: string;
+    action?: "rebuild";
+    engineMismatch?: EngineMismatch;
+}
+export interface EngineMismatch {
+    engineBuildId: string | null;
+    bridgeBuildId: string | null;
+    studioBuildId: string | null;
+    manifestBuildIds: string[];
+    markerVersion: string | null;
+    descriptorVersion: string | null;
+    reasons: string[];
 }
 export interface ClientStatus {
     id: string;
@@ -713,6 +1210,7 @@ export interface MachineProject {
         bridge: {
             version: string;
             kind: "source" | "binary" | null;
+            mode?: "source" | "binary" | "both" | null;
         } | null;
         config: boolean;
     };
@@ -1078,6 +1576,11 @@ export interface CallActionOptions {
     elicit?: (params: ElicitParams) => Promise<ElicitResult>;
     access?: "read-write" | "read-only";
     signal?: AbortSignal;
+    session?: {
+        id: string;
+        label?: string;
+        parent?: string;
+    };
 }
 export interface ContextCallOptions extends CallActionOptions {
     strategy?: ContextStrategy;
@@ -1179,8 +1682,11 @@ export interface DaemonExtensionApi {
         installed: string[];
     };
     editors(): EditorStatus[];
-    editorOperation(op: "start" | "stop" | "restart" | "rebuild"): Promise<Record<string, unknown>>;
+    editorOperation(op: "start" | "stop" | "restart" | "rebuild", opts?: EditorOperationOptions): Promise<Record<string, unknown>>;
     setBusy(busy: () => boolean): void;
+    hub?: {
+        configure(options: import("./hub-ports.js").HubClientOptions): () => void;
+    };
     ui: {
         trustKey(pem: string): void;
         install(dir: string): UiManifest;
@@ -1224,6 +1730,522 @@ export interface DaemonExtension {
     }>;
 }
 export {};
+
+// ── contract/hub.ts ──
+import { type Performer, type PerformerKind } from "./hub-performers.js";
+export declare const HUB_SCHEMA: 2;
+export declare const HUB_DIR = "PlaytestHub";
+export declare const HUB_KINDS: readonly ["clip", "arrangement", "suite"];
+export type HubKind = (typeof HUB_KINDS)[number];
+export declare const HUB_FOLDERS: {
+    readonly [K in HubKind]: string;
+};
+export declare const DEFAULT_RATE = 60;
+export declare const HUB_ID: RegExp;
+export declare const PART_ID: RegExp;
+export declare const TITLE_MAX = 200;
+export declare const MAX_INSTANCES = 500;
+export declare const MAX_CHECKS = 200;
+export declare const MAX_TRACKS = 32;
+export declare function slugOf(title: string, max?: number): string;
+export interface HubFinding {
+    path: string;
+    message: string;
+    blocks: boolean;
+    candidates?: string[];
+}
+export declare const INPUT_TYPES: readonly ["bool", "axis1d", "axis2d", "axis3d"];
+export type InputType = (typeof INPUT_TYPES)[number];
+export declare const INTERPS: readonly ["linear", "constant", "cubic"];
+export interface InputNote {
+    id: string;
+    start: number;
+    length: number;
+    value?: number | number[];
+}
+export interface InputKey {
+    id: string;
+    t: number;
+    v: number | number[];
+    interp?: (typeof INTERPS)[number];
+}
+export interface InputLane {
+    action: string;
+    type: InputType;
+    notes: InputNote[];
+    keys: InputKey[];
+}
+export interface Clip {
+    id: string;
+    title: string;
+    performer: PerformerKind;
+    rate: number;
+    length: number;
+    description?: string;
+    input: InputLane[];
+}
+export type ClipDraft = Partial<Omit<Clip, "id">> & {
+    id?: string;
+};
+export declare function clipOf(v: unknown, id: string): {
+    clip: Clip;
+    findings: HubFinding[];
+};
+export interface ClipInstance {
+    id: string;
+    clip: string;
+    at: number;
+}
+export interface Track {
+    id: string;
+    title: string;
+    performer: Performer;
+    mute: boolean;
+    solo: boolean;
+    instances: ClipInstance[];
+}
+export declare const CHECK_MODES: readonly ["by_end", "throughout", "hold", "manual"];
+export type CheckMode = (typeof CHECK_MODES)[number];
+export interface CheckExpect {
+    value: string;
+    op: string;
+    target?: unknown;
+    subject?: string;
+}
+export interface Check {
+    id: string;
+    title: string;
+    at: number;
+    length: number;
+    mode: CheckMode;
+    expect?: CheckExpect;
+    instruction?: string;
+    personOnly?: boolean;
+    timeout?: number;
+}
+export interface Region {
+    id: string;
+    name: string;
+    start: number;
+    end: number;
+}
+export interface Arrangement {
+    id: string;
+    title: string;
+    level: string | null;
+    rate: number;
+    description?: string;
+    tracks: Track[];
+    checks: Check[];
+    regions: Region[];
+}
+export type ArrangementDraft = Partial<Omit<Arrangement, "id">> & {
+    id?: string;
+};
+export declare const instanceLength: (clip: Pick<Clip, "length" | "rate"> | undefined, rate: number) => number;
+export declare function arrangementOf(v: unknown, id: string, clips?: (id: string) => Clip | undefined): {
+    arrangement: Arrangement;
+    findings: HubFinding[];
+};
+export declare function instanceFindings(a: Arrangement, clips: (id: string) => Clip | undefined, known?: readonly string[]): HubFinding[];
+export declare function rank(word: string, pool: readonly string[], n?: number): string[];
+export declare function arrangementLength(a: Arrangement, clips: (id: string) => Clip | undefined): number;
+export declare function audibleTracks<T extends Pick<Track, "mute" | "solo">>(tracks: readonly T[]): T[];
+export interface TestRef {
+    arrangement: string;
+    region?: string;
+}
+export declare const testIdOf: (t: TestRef) => string;
+export declare function parseTestId(id: string): TestRef | null;
+export declare function testChecks(a: Arrangement, region?: string): Check[];
+export declare const testsOf: (a: Pick<Arrangement, "id" | "regions">) => TestRef[];
+export type SuiteItem = {
+    test: string;
+} | {
+    suite: string;
+};
+export interface Suite {
+    id: string;
+    title: string;
+    description?: string;
+    items: SuiteItem[];
+    quarantined: string[];
+    flaky: string[];
+}
+export type SuiteDraft = Partial<Omit<Suite, "id">> & {
+    id?: string;
+};
+export declare function suiteOf(v: unknown, id: string): {
+    suite: Suite;
+    findings: HubFinding[];
+};
+export declare function suiteLoop(suites: ReadonlyMap<string, Pick<Suite, "items">>, id: string): string[] | null;
+export declare function suiteTests(suites: ReadonlyMap<string, Pick<Suite, "items">>, id: string): {
+    tests: string[];
+    missingSuites: string[];
+};
+export declare function fileText(kind: "clip", v: Clip): string;
+export declare function fileText(kind: "arrangement", v: Arrangement): string;
+export declare function fileText(kind: "suite", v: Suite): string;
+export type RunnerKind = "editor" | "headless";
+export type RunSource = "person" | "agent" | "schedule";
+export type CheckStatus = "pending" | "running" | "passed" | "failed" | "awaiting_verdict" | "skipped";
+export type RunState = "starting" | "running" | "awaiting_verdict" | "passed" | "failed" | "error" | "stopped";
+export declare const ENDED_STATES: readonly RunState[];
+export declare const runEnded: (s: RunState) => boolean;
+export interface CheckResult {
+    id: string;
+    status: CheckStatus;
+    frame?: number;
+    message?: string;
+    verdict?: {
+        by: "person" | "agent";
+        note?: string;
+        at: string;
+    };
+}
+export type RunVcs = "git" | "perforce" | "plastic" | "svn" | "none";
+export interface CurrentProvenance {
+    vcs: RunVcs | null;
+    revision: string | null;
+    dirty: number | null;
+}
+export interface RunRecord {
+    runId: string;
+    test: string;
+    title: string;
+    runner: RunnerKind;
+    source: RunSource;
+    batch: string;
+    suite?: string;
+    startedAt: string;
+    endedAt: string | null;
+    state: RunState;
+    checks: CheckResult[];
+    frame?: number;
+    error?: string;
+    revision: string | null;
+    dirty: number | null;
+}
+export declare function stateFromChecks(checks: readonly Pick<CheckResult, "status">[]): RunState;
+export type TestHealth = "running" | "failing" | "flaky" | "passing" | "never_run" | "missing";
+export type SuiteHealth = "running" | "failing" | "flaky" | "never_run" | "passing" | "empty";
+export declare const TEST_HEALTH_ORDER: readonly TestHealth[];
+export declare const FLAKY_WINDOW = 5;
+export declare const PASS_RATE_WINDOW = 20;
+export declare function flakiness(runs: readonly RunRecord[], window?: number): {
+    flaky: boolean;
+    checks: string[];
+};
+export declare function passRate(runs: readonly RunRecord[], window?: number): number | null;
+export declare function testHealth(runs: readonly RunRecord[], o?: {
+    missing?: boolean;
+    window?: number;
+}): TestHealth;
+export interface RunSummary {
+    runId: string;
+    state: RunState;
+    startedAt: string;
+    endedAt: string | null;
+}
+export interface TestState {
+    id: string;
+    arrangement: string;
+    region?: string;
+    title: string;
+    health: TestHealth;
+    checks: number;
+    passRate: number | null;
+    flaky: {
+        detected: boolean;
+        marked: boolean;
+        checks: string[];
+    };
+    quarantined: boolean;
+    last?: RunSummary;
+}
+export interface PassRatePoint {
+    batch: string;
+    at: string;
+    passed: number;
+    total: number;
+    rate: number;
+}
+export interface SuiteState {
+    id: string;
+    title: string;
+    description?: string;
+    items: SuiteItem[];
+    health: SuiteHealth;
+    passRate: number | null;
+    history: PassRatePoint[];
+    tests: TestState[];
+    quarantined: string[];
+    flaky: string[];
+    missing: string[];
+}
+export declare function suiteHealth(tests: readonly Pick<TestState, "health" | "quarantined" | "flaky">[]): SuiteHealth;
+export declare function passRateHistory(tests: ReadonlySet<string>, runs: readonly RunRecord[], max?: number): PassRatePoint[];
+export interface QueueItem {
+    id: string;
+    test: string;
+    title: string;
+    runner: RunnerKind;
+    source: RunSource;
+    batch: string;
+    suite?: string;
+    queuedAt: string;
+    state: "queued" | "running";
+    runId?: string;
+    runnerReason?: string;
+}
+export interface QueueRequest {
+    test?: string;
+    suite?: string;
+    runner?: RunnerKind;
+    next?: boolean;
+}
+export interface QueueState {
+    paused: boolean;
+    waiting: OccupancyReason[];
+    waitingHeadless?: string;
+    running: QueueItem[];
+    queued: QueueItem[];
+}
+export interface Schedule {
+    id: string;
+    title: string;
+    suite?: string;
+    test?: string;
+    runner: RunnerKind;
+    days: number[];
+    time: string;
+    enabled: boolean;
+    lastRunAt: string | null;
+}
+export type ScheduleDraft = Partial<Omit<Schedule, "id" | "lastRunAt">>;
+export declare const SCHEDULE_TIME: RegExp;
+export type OccupancyKind = "disconnected" | "operation" | "dialog" | "pie" | "agent" | "client" | "input" | "session" | "consent";
+export interface OccupancyReason {
+    kind: OccupancyKind;
+    text: string;
+}
+export interface EditorLease {
+    editor: string;
+    purpose: string;
+    item: string;
+    runId?: string | null;
+    pie?: boolean;
+    since: string;
+}
+export interface HubLeaseEvent {
+    lease: EditorLease | null;
+}
+export declare const HUB_LEASE = "hub.lease";
+export interface BusyCall {
+    id: number;
+    category: string;
+    action: string;
+    startedAt: number;
+    source: "agent" | "client";
+    sessionId?: string;
+    client?: string;
+    stopped: boolean;
+}
+export interface EditorOperation {
+    op: "start" | "stop" | "restart" | "rebuild";
+    step: string;
+    startedAt: number;
+    stepStartedAt: number;
+}
+export interface EditorOperationFailure {
+    op: EditorOperation["op"];
+    step: string;
+    reason: string;
+    at: number;
+}
+export interface BusyState {
+    now: number;
+    calls: BusyCall[];
+    operation?: EditorOperation;
+    failure?: EditorOperationFailure;
+}
+export interface ClipSummary {
+    id: string;
+    title: string;
+    performer: PerformerKind;
+    rate: number;
+    length: number;
+    lanes: number;
+    usedBy: string[];
+}
+export interface ArrangementSummary {
+    id: string;
+    title: string;
+    level: string | null;
+    tracks: number;
+    checks: number;
+    regions: Array<Pick<Region, "id" | "name">>;
+    length: number;
+    findings: HubFinding[];
+}
+export interface FileProblem {
+    kind: HubKind;
+    id: string;
+    file: string;
+    findings: HubFinding[];
+}
+export interface HubOverview {
+    clips: ClipSummary[];
+    arrangements: ArrangementSummary[];
+    suites: SuiteState[];
+    tests: TestState[];
+    queue: QueueState;
+    lease: EditorLease | null;
+    recent: RunRecord[];
+    schedules: Schedule[];
+    problems: FileProblem[];
+}
+export interface ArrangementView {
+    arrangement: Arrangement;
+    length: number;
+    findings: HubFinding[];
+    clips: Record<string, Clip>;
+    tests: TestState[];
+}
+export interface TestDetail {
+    test: TestState;
+    checks: Check[];
+    runs: RunRecord[];
+}
+export interface PlayRequest {
+    runId: string;
+    arrangement: Arrangement;
+    clips: Record<string, Clip>;
+    region?: string;
+    from?: number;
+    loop?: boolean;
+    to?: number;
+}
+export interface PlayStatus {
+    runId: string;
+    state: "starting" | "running" | "awaiting_verdict" | "finished" | "stopped" | "error";
+    frame?: number;
+    checks: CheckResult[];
+    error?: string;
+    pieStarted?: boolean;
+    pass?: number;
+}
+export interface AuditionRequest {
+    test: string;
+    from?: number;
+    to?: number;
+    loop?: boolean;
+}
+export interface AuditionState {
+    playId: string;
+    test: string;
+    from: number;
+    to?: number;
+    loop: boolean;
+    startedAt: string;
+    state: PlayStatus["state"];
+    frame?: number;
+    pass?: number;
+    checks: CheckResult[];
+    error?: string;
+}
+export interface RecordingState {
+    performer: Performer;
+    clip?: string;
+    from?: number;
+    to?: number;
+    rate?: number;
+    startedAt: string;
+    arrangement?: string;
+    track?: string;
+    at?: number;
+    seconds?: number;
+}
+export type HubChangedWhat = "clips" | "arrangements" | "suites" | "runs" | "queue" | "schedules" | "play" | "recording";
+export interface HubChanged {
+    what: HubChangedWhat[];
+    id?: string;
+    runId?: string;
+}
+export declare const HUB_CHANGED = "hub.changed";
+
+// ── contract/hub-performers.ts ──
+export declare const PERFORMER_KINDS: readonly ["player"];
+export type PerformerKind = (typeof PERFORMER_KINDS)[number];
+export interface PlayerPerformer {
+    kind: "player";
+    client: number;
+}
+export type Performer = PlayerPerformer;
+export declare const PERFORMER_CLIENT_MAX = 15;
+export declare const DEFAULT_PERFORMER: PlayerPerformer;
+export declare function performerOf(v: unknown): Performer | null;
+export declare function performerProblem(v: unknown): string;
+export declare function performerFromText(s: string): Performer | null;
+export declare function performerToText(p: Performer): string;
+export declare function performerKey(p: Performer): string;
+export declare function samePerformer(a: Performer, b: Performer): boolean;
+export declare function performerLabel(p: Performer): string;
+export declare function trackPerformer(t: {
+    performer?: unknown;
+    player?: unknown;
+}): Performer;
+export declare function performerPlayer(p: Performer): number;
+export interface PerformerCandidate {
+    performer: Performer;
+    label: string;
+}
+export interface PerformersView {
+    performers: PerformerCandidate[];
+}
+
+// ── contract/hub-ports.ts ──
+import type { ActionResult } from "./daemon.js";
+import type { BusyCall, PlayRequest, PlayStatus, RunnerKind } from "./hub.js";
+export interface HubHost {
+    projectDir: string;
+    dataDir: string;
+    callAction(category: string, action: string, args?: Record<string, unknown>): Promise<ActionResult>;
+    editors(): Array<{
+        connected: boolean;
+    }>;
+    events: {
+        publish(type: string, data?: Record<string, unknown>): unknown;
+        subscribe(listener: (e: {
+            type: string;
+            data: Record<string, unknown>;
+        }) => void): () => void;
+    };
+    log: {
+        warn(message: string, detail?: unknown): void;
+    };
+}
+export interface HubRunner {
+    readonly kind: RunnerKind;
+    unavailable(): string | null;
+    play(request: PlayRequest): Promise<{
+        pieStarted?: boolean;
+    }>;
+    status(runId: string): Promise<PlayStatus>;
+    stop(runId: string, reason: string): Promise<void>;
+    verdict(runId: string, check: string, verdict: "pass" | "fail", note?: string): Promise<void>;
+    close?(reason: string): Promise<void>;
+}
+export interface HubClientOptions {
+    enabled?: () => boolean;
+    inputAgeMs?: () => number | null;
+    agentCalls?: () => BusyCall[];
+    headless?: HubRunner;
+}
+export interface CallingHost<O = unknown> {
+    callAction(category: string, action: string, args?: Record<string, unknown>, options?: O): Promise<ActionResult>;
+}
 
 // ── helpers exported beside it ──
 export declare const discoveryPath: (projectDir: string) => string;

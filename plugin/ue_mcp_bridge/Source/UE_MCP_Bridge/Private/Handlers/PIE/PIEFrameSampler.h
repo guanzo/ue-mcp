@@ -4,7 +4,9 @@
 #include "InputActionValue.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Handlers/PIE/PIESequenceFormat.h"
+#include "Handlers/PIE/PIERawInputTap.h"
 
+class UObject;
 class UInputAction;
 class UEnhancedPlayerInput;
 class UEnhancedInputComponent;
@@ -31,6 +33,11 @@ class UWorld;
  */
 namespace MCPPIE
 {
+	// Walk a dotted path from a root UObject down to a leaf FProperty and return its numeric value as a double. A
+	// head segment that is no property may name one of the actor's components. Returns true on success; on failure
+	// OutWhy (when given) names the segment that stopped the walk. Shared by the sampler and the clip's value lanes.
+	bool ResolvePathToDouble(UObject* Root, const FString& Path, double& OutValue, FString* OutWhy = nullptr);
+
 	class FPIEFrameSampler
 	{
 	public:
@@ -48,6 +55,9 @@ namespace MCPPIE
 			// Local player index inside selected PIEInstance. 0 is the first
 			// local player; 1+ selects subsequent local players.
 			int32 ClientIndex = 0;
+			// Also read each action's raw value, before its own modifiers and
+			// triggers, into FCSVRow::RawActionValues (#2097).
+			bool bCaptureRawInput = false;
 		};
 
 		FPIEFrameSampler();
@@ -132,5 +142,6 @@ namespace MCPPIE
 		};
 		TMap<FString, FTrackedActorRef> TrackedActorRefs;
 		FVector PrevPawnLocation = FVector::ZeroVector;
+		FPIERawInputTaps RawTaps;
 	};
 }

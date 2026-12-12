@@ -1,3 +1,7 @@
+---
+description: "Installing, updating, removing and inspecting plugins in a project, and how ordering and name collisions resolve."
+---
+
 # Using plugins
 
 Installing, configuring and managing plugins in a project. To write one, see [Authoring a plugin](plugins-authoring.md).
@@ -50,7 +54,18 @@ plugins:
     version: "^0.2.0"     # optional npm semver range
 ```
 
-Each entry resolves under the project's `node_modules/`. Without `version`, whatever is installed loads. Order decides collisions; see [Ordering and collisions](#ordering-and-collisions).
+`plugins:` can appear in every config layer, and the server loads all of them. An entry in a stronger layer adds a plugin or replaces the `version` a weaker one asked for: `ue-mcp.local.yml` beats `ue-mcp.{env}.yml`, which beats `ue-mcp.yml`, which beats `~/.ue-mcp/config.yml`. So you can try a newer range on your machine without changing the team's file:
+
+```yaml
+# ue-mcp.local.yml
+plugins:
+  - name: ue-mcp-perforce
+    version: "^0.4.0"
+```
+
+`ue-mcp plugin install` and `uninstall` edit `ue-mcp.yml` only.
+
+Each entry resolves under the project's `node_modules/`. Without `version`, whatever is installed loads. With it, an installed version outside the range keeps the plugin from loading and says which range it asked for. A range is an exact version, `^`, `~`, `>=`, `>`, `<=`, `<`, `x` or `*`, comparators separated by spaces (all must hold) or by `||` (any one), with npm's rule that a prerelease matches only a range naming a prerelease of the same version. Order decides collisions; see [Ordering and collisions](#ordering-and-collisions).
 
 ## Inspecting
 
@@ -91,6 +106,21 @@ ue-mcp:
 
 The user-global layer is the weakest, so a project can turn a group back on with `--local`. Plugin flows load at server start, so restart the MCP client after a change.
 
+## Plugin config
+
+A plugin that declares `config:` defaults in its manifest can be overridden per project. Put the overrides beside `groups`, under the plugin's slug:
+
+```yaml
+ue-mcp:
+  pluginConfig:
+    tripo:
+      model: v3
+      limits:
+        maxFaces: 50000
+```
+
+The layers merge as for `groups`, with the user-global file weakest. A plugin task then sees the defaults with these values over them: objects merge, arrays and scalars replace, and `null` removes a key. Restart the MCP client after a change.
+
 ## Host UE plugin dependencies
 
 A manifest can name one Unreal plugin it needs:
@@ -110,7 +140,9 @@ To enable it:
 ## Ordering and collisions
 
 - A plugin action never replaces a built-in. A collision is skipped with a warning and the built-in stays.
-- Between plugins, the entry listed first in `plugins:` wins, for injected actions and provided categories.
+- Between plugins, the entry listed first in `plugins:` wins, for injected actions, provided categories, task names and flow names. The order is `ue-mcp.yml`'s, then each plugin only another layer names. A task name a later plugin also uses is warned about at startup and stays the first plugin's; a plugin task never takes a built-in task's name.
+- Each plugin also loads as a [source](config-file.md#sources) named after its package, so its tasks have a second name that never collides: `ue-mcp-meshy:meshy.generate`, or `studio-ue-mcp-foo:foo.bake` for `@studio/ue-mcp-foo`. That name always runs that plugin's class, so a flow step can use it to pick one plugin's task when two share a name. A plugin's own flows and guards use it on their own when the plain name belongs to another plugin. A flow whose name an earlier plugin took runs as `<source>:<flow>` too, and the plugin's own flows that call it follow it there.
+- Two packages whose names fold to the same source name (`@a/b-c` and `a-b-c`) cannot both load: the later one is skipped with a reason. When `sources:` already has a source of that name, the plugin loads as `<name>-plugin` instead, with a warning.
 - A plugin that fails a package-level rule is skipped entirely and the others keep loading. A failure confined to one action, handler, flow, task or knowledge entry drops only that unit; see [Validation rules](plugins-troubleshooting.md#validation-rules).
 
 ## Over the daemon
@@ -124,5 +156,8 @@ The project's daemon exposes the same operations over HTTP, running the CLI comm
 | `POST /v1/plugins/install` | Body `{ name, version? }`. |
 | `POST /v1/plugins/uninstall` | Body `{ name }`. |
 | `POST /v1/plugins/update` | Body `{ name? }`. |
+| `GET /v1/plugins/ui` | Each active plugin's views and row buttons, and the sandbox proxy page to render views in. |
+| `GET /v1/plugins/ui/view` | Query `?uri=ui://<prefix>/<view>`. The view's HTML and `_meta.ui`, with an `ETag`. |
+| `POST /v1/plugins/ui/call` | Body `{ uri, action, args? }`. One call from a view, to its own plugin's `app` actions only. |
 
 A change takes effect when the server restarts, which the response says with `restartRequired`.

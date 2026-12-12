@@ -19,7 +19,7 @@ import { readPluginsList } from "./plugins-list.js";
 import { findInstalledPackage } from "./resolver.js";
 import { pluginSlug } from "./plugin-groups.js";
 import { packageRoot } from "../core/package-root.js";
-import { PROJECT_SKILLS_DIR, parseSkillFile, pluginSkillsRoot, projectSkillsRoot, setFrontmatterName } from "./skill-file.js";
+import { parseSkillFile, pluginSkillsRoot, projectSkillsRoot, setFrontmatterName } from "./skill-file.js";
 
 /** The owner name recorded for the skills that ship with ue-mcp itself. */
 export const CORE_OWNER = "ue-mcp";
@@ -60,6 +60,46 @@ export function readSkillOwnership(projectDir: string): SkillOwnership {
   } catch {
     return {};
   }
+}
+
+/* ── installed versions ────────────────────────────────────────────── */
+
+function versionsFile(projectDir: string): string {
+  return path.join(projectDir, ".ue-mcp", "skill-versions.json");
+}
+
+function readSkillVersions(projectDir: string): Record<string, string> {
+  try {
+    const raw = JSON.parse(fs.readFileSync(versionsFile(projectDir), "utf-8"));
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The plugin version whose skills were last installed, when one was recorded. */
+export function recordedSkillVersion(projectDir: string, owner: string): string | undefined {
+  const v = readSkillVersions(projectDir)[owner];
+  return typeof v === "string" ? v : undefined;
+}
+
+function recordSkillVersion(projectDir: string, owner: string, version: string | undefined): void {
+  const versions = readSkillVersions(projectDir);
+  if (version === undefined) {
+    if (!(owner in versions)) return;
+    delete versions[owner];
+  } else {
+    if (versions[owner] === version) return;
+    versions[owner] = version;
+  }
+  const file = versionsFile(projectDir);
+  if (Object.keys(versions).length === 0) {
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+    return;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sorted = Object.fromEntries(Object.keys(versions).sort().map((k) => [k, versions[k]]));
+  fs.writeFileSync(file, JSON.stringify(sorted, null, 2) + "\n");
 }
 
 function writeSkillOwnership(projectDir: string, state: SkillOwnership): void {
@@ -126,6 +166,8 @@ export function installSkillSet(
   projectDir: string,
   owner: string,
   sourceRoot: string,
+  /** The plugin version installed, recorded so a server start can tell when the package changed. */
+  version?: string,
 ): SkillInstallResult {
   const destRoot = projectSkillsRoot(projectDir);
   const state = readSkillOwnership(projectDir);
@@ -176,13 +218,16 @@ export function installSkillSet(
   state[owner] = owned;
   writeSkillOwnership(projectDir, state);
   removeIfEmpty(destRoot);
+  // Recorded last: a copy that threw leaves the old version, so the next
+  // start tries again.
+  if (version !== undefined) recordSkillVersion(projectDir, owner, version);
   return result;
 }
 
 /** One line per refused skill, for a CLI to print as a warning. */
 export function conflictMessages(result: SkillInstallResult): string[] {
   return result.conflicts.map(
-    (c) => `skill '${c.skill}' not installed: ${PROJECT_SKILLS_DIR}/${c.skill} is held by ${c.heldBy}.`,
+    (c) => `skill '${c.skill}' not installed: ${path.join(result.skillsDir, c.skill)} is held by ${c.heldBy}.`,
   );
 }
 
@@ -202,6 +247,7 @@ export function removeSkillSet(projectDir: string, owner: string, legacyNames: s
   }
   delete state[owner];
   writeSkillOwnership(projectDir, state);
+  recordSkillVersion(projectDir, owner, undefined);
   removeIfEmpty(destRoot);
   return removed.sort();
 }
@@ -244,13 +290,22 @@ export function syncPluginSkills(projectDir: string, configPath: string): Plugin
     const root = pluginSkillsRoot(pkgDir);
     const hadSkills = (readSkillOwnership(projectDir)[name] ?? []).length > 0;
     if (listSkills(root).length === 0 && !hadSkills) continue;
-    result.plugins[name] = installSkillSet(projectDir, name, root);
+    result.plugins[name] = installSkillSet(projectDir, name, root, packageVersion(pkgDir));
   }
   for (const owner of Object.keys(readSkillOwnership(projectDir))) {
     if (owner === CORE_OWNER || listed.has(owner)) continue;
     result.removed[owner] = removeSkillSet(projectDir, owner);
   }
   return result;
+}
+
+function packageVersion(pkgDir: string): string | undefined {
+  try {
+    const v = (JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf-8")) as { version?: unknown }).version;
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function listFiles(root: string): string[] {
@@ -280,7 +335,24 @@ function matches(files: Map<string, Buffer>, dest: string): boolean {
   if (!fs.existsSync(dest)) return false;
   const present = listFiles(dest);
   if (present.length !== files.size) return false;
-  return present.every((rel) => files.get(rel)?.equals(fs.readFileSync(path.join(dest, rel))) ?? false);
+  return present.every((rel) => {
+    const want = files.get(rel);
+    return want !== undefined && sameContent(want, fs.readFileSync(path.join(dest, rel)));
+  });
+}
+
+/**
+ * Byte-equal, or the same text with different line endings. A checkout that
+ * converts line endings (git core.autocrlf, Perforce LineEnd: local) holds the
+ * LF files ue-mcp ships as CRLF, and rewriting them on every install would
+ * show every line of every skill as changed (#2056). A file holding a NUL
+ * byte is binary and must match exactly.
+ */
+function sameContent(a: Buffer, b: Buffer): boolean {
+  if (a.equals(b)) return true;
+  if (a.includes(0) || b.includes(0)) return false;
+  const lf = (buf: Buffer) => buf.toString("utf-8").replace(/\r\n/g, "\n");
+  return lf(a) === lf(b);
 }
 
 function removeIfEmpty(dir: string): void {

@@ -608,6 +608,8 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("importTextures"), EType::Boolean, TEXT("Import textures (default true)")),
 		MCPParam::Optional(TEXT("generateLightmapUVs"), EType::Boolean, TEXT("Generate lightmap UVs (default true)")),
 		MCPParam::Optional(TEXT("importUniformScale"), EType::Number, TEXT("Uniform import scale; 100 fixes metre-authored FBX")),
+		MCPParam::Optional(TEXT("vertexColorImportOption"), EType::String, TEXT("FBX/OBJ vertex colours: replace keeps the file's (default), ignore keeps an existing mesh's or white, override paints vertexOverrideColor")).Enum({ TEXT("replace"), TEXT("ignore"), TEXT("override") }),
+		MCPParam::Optional(TEXT("vertexOverrideColor"), EType::Object, TEXT("Colour for vertexColorImportOption=override, as {r,g,b,a} 0-1 (default white)")),
 	});
 	Registry.RegisterHandler(TEXT("import_skeletal_mesh"), &ImportSkeletalMesh, {
 		MCPParam::Required(TEXT("filePath"), EType::String, TEXT("Source file on disk")).Alias(TEXT("filename")),
@@ -619,8 +621,10 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("importUniformScale"), EType::Number, TEXT("Uniform import scale (default 1.0); 100 fixes metre-authored FBX")),
 		MCPParam::Optional(TEXT("importMorphTargets"), EType::Boolean, TEXT("Import morph targets (default true)")),
 		MCPParam::Optional(TEXT("createPhysicsAsset"), EType::Boolean, TEXT("Create a PhysicsAsset (default false)")),
+		MCPParam::Optional(TEXT("importAnimations"), EType::Boolean, TEXT("Also import the animations the file carries, bound to the imported skeleton, and read each back under animations (default false)")),
 		MCPParam::Optional(TEXT("replaceExisting"), EType::Boolean, TEXT("Replace an asset already at the destination (default true)")),
 		MCPParam::Optional(TEXT("importer"), EType::String, TEXT("auto uses Interchange on 5.8 and later, legacy on older versions; interchange passes an explicit pipeline stack")).Enum({ TEXT("auto"), TEXT("interchange"), TEXT("legacy") }),
+		MCPParam::Optional(TEXT("keepLodBuildSettings"), EType::Boolean, TEXT("On a re-import over an existing mesh, put each LOD's build settings (recompute normals, remove degenerates, thresholds) back as they were before (default false)")),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save all imported assets (default false)")).Default(false),
 		MCPSharedParam::DryRun().Describe(TEXT("Validate and report without importing, writing or saving (default false)")),
 	});
@@ -696,6 +700,13 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("generateMips"), EType::Boolean, TEXT("Generate mipmaps automatically (default false)")),
 		MCPParam::Optional(TEXT("targetGamma"), EType::Number, TEXT("Target gamma (default 0, the engine behavior)")),
 		MCPSharedParam::OnConflict(),
+	});
+	Registry.RegisterHandler(TEXT("read_render_target"), &ReadRenderTarget, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("TextureRenderTarget2D asset path, or the object path of a transient target")),
+		MCPParam::Optional(TEXT("rgbaChannels"), EType::String, TEXT("Channels to report, letters from rgba (default rgba)")),
+		MCPParam::Optional(TEXT("region"), EType::Object, TEXT("Pixel rectangle {x, y, width, height} to read (default the whole target)")),
+		MCPParam::Optional(TEXT("stride"), EType::Integer, TEXT("Sample every Nth pixel in each axis for the stats, 1-1024 (default 1)")),
+		MCPParam::Optional(TEXT("points"), EType::Array, TEXT("Pixels [{x, y}] whose exact values to return")).Items(EType::Object),
 	});
 	// #697: texture export + compare.
 	Registry.RegisterHandler(TEXT("export_texture"), &ExportTexture, {
@@ -897,15 +908,17 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("rowName"), EType::String, TEXT("Single row to remove")),
 		MCPParam::Optional(TEXT("rowNames"), EType::Array, TEXT("Rows to remove in one transaction, including clone rollback")).Items(EType::String),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save after removing rows (default true)")).Default(true),
+		MCPSharedParam::DryRun().Describe(TEXT("Return wouldRemove, missingRowNames and rowCountAfter without changing the table (default false)")),
 	}, MCPSpec::ExactlyOne({ { TEXT("rowName") }, { TEXT("rowNames") } }));
 	// #1999: bulk removal that checks every other row survived unchanged and
 	// restores the whole table when one did not.
 	Registry.RegisterHandler(TEXT("remove_datatable_rows"), &RemoveDataTableRows, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("DataTable asset path")).Alias(TEXT("path")),
-		MCPParam::Required(TEXT("rowNames"), EType::Array, TEXT("1-500 rows to remove; names the table lacks are listed in missingRowNames")).Items(EType::String),
+		MCPParam::Optional(TEXT("rowNames"), EType::Array, TEXT("1-500 rows to remove; names the table lacks are listed in missingRowNames")).Items(EType::String),
+		MCPParam::Optional(TEXT("rowName"), EType::String, TEXT("One row to remove, in place of rowNames")),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save after removing rows (default true)")).Default(true),
 		MCPSharedParam::DryRun().Describe(TEXT("Return wouldRemove, missingRowNames and rowCountAfter without changing the table (default false)")),
-	});
+	}, MCPSpec::ExactlyOne({ { TEXT("rowName") }, { TEXT("rowNames") } }));
 	// #535: single-row read, single-cell write, row rename, and bulk JSON fill.
 	Registry.RegisterHandler(TEXT("get_datatable_row"), &GetDataTableRow, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("DataTable asset path")).Alias(TEXT("path")),
@@ -1012,7 +1025,11 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("export_asset"), &ExportAsset, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("Asset to export")).Alias(TEXT("path")),
 		MCPParam::Required(TEXT("outputPath"), EType::String, TEXT("File to write; a relative path resolves against the project directory")),
-		MCPParam::Optional(TEXT("format"), EType::String, TEXT("DataTable: json | csv; MaterialInstance: json (resolved parameters and overrides). Meshes use the FBX exporter; textures use PNG, selected by outputPath extension")),
+		MCPParam::Optional(TEXT("format"), EType::String, TEXT("DataTable: json | csv; MaterialInstance: json (resolved parameters and overrides). Meshes pick the exporter from the outputPath extension (.fbx, or .glb/.gltf through the glTF Exporter plugin); a format given for a mesh must match it. Textures use PNG")),
+		MCPParam::Optional(TEXT("lod"), EType::Integer, TEXT("Mesh: the LOD to export (default 0). glTF writes that LOD alone; FBX accepts only 0")),
+		MCPParam::Optional(TEXT("levelOfDetail"), EType::Boolean, TEXT("FBX mesh: write every LOD as an LOD group (default: the editor's saved FBX export setting)")),
+		MCPParam::Optional(TEXT("includeMorphTargets"), EType::Boolean, TEXT("Skeletal mesh, FBX or glTF: include morph targets (default: the exporter's setting)")),
+		MCPParam::Optional(TEXT("collision"), EType::Boolean, TEXT("FBX static mesh: write simple collision as UCX meshes (default: the editor's saved FBX export setting)")),
 		MCPSharedParam::DryRun().Describe(TEXT("Validate and report without importing, writing or saving (default false)")),
 		MCPParam::Optional(TEXT("replaceExisting"), EType::Boolean, TEXT("Overwrite the output file (default true)")),
 	});
@@ -1105,6 +1122,24 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("hard"), EType::Boolean, TEXT("Include hard dependencies (default true)")),
 		MCPParam::Optional(TEXT("soft"), EType::Boolean, TEXT("Include soft dependencies (default true)")),
 	});
+	Registry.RegisterHandlerWithTimeout(TEXT("asset_size_map"), &SizeMap, 600.0f, {
+		MCPParam::Optional(TEXT("assetPaths"), EType::Array, TEXT("Root packages or object paths to measure")).Items(EType::String),
+		MCPParam::Optional(TEXT("directory"), EType::String, TEXT("Measure every asset in this folder as its own root instead")),
+		MCPParam::Optional(TEXT("recursive"), EType::Boolean, TEXT("With directory, include subfolders (default true)")),
+		MCPParam::Optional(TEXT("includeSoft"), EType::Boolean, TEXT("Follow soft references too (default false, as the Size Map does)")),
+		MCPParam::Optional(TEXT("topN"), EType::Integer, TEXT("Heaviest packages and direct dependencies listed per root (default 20, at most 500)")),
+		MCPParam::Optional(TEXT("pathsTo"), EType::Array, TEXT("Packages to explain: the shortest dependency chain from each root to each, or null when it is not in the closure")).Items(EType::String),
+		MCPParam::Optional(TEXT("directBreakdown"), EType::Boolean, TEXT("List each direct dependency with the size of its own closure (default true)")),
+		MCPParam::Optional(TEXT("maxPackages"), EType::Integer, TEXT("Stop a closure past this many packages (default 50000)")),
+	}, MCPSpec::ExactlyOne({ { TEXT("assetPaths") }, { TEXT("directory") } }));
+	Registry.RegisterHandler(TEXT("read_geometry_cache"), &ReadGeometryCache, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("GeometryCache asset path")),
+	});
+	Registry.RegisterHandler(TEXT("set_geometry_cache_materials"), &SetGeometryCacheMaterials, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("GeometryCache asset path")),
+		MCPParam::Required(TEXT("materials"), EType::Any, TEXT("Material paths by slot index ([path, null, path]) or an object of slot name or index to material path")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset (default true)")),
+	});
 	Registry.RegisterHandler(TEXT("list_skeleton_bones"), &ListSkeletonBones, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("SkeletalMesh or Skeleton asset path")).Alias(TEXT("path")),
 		MCPParam::Optional(TEXT("includeTransforms"), EType::Boolean, TEXT("Include rest-pose transforms (default true)")),
@@ -1152,6 +1187,28 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 
 	// v1.0.0-rc.3 - #177, #192, #193
+	Registry.RegisterHandlerWithTimeout(TEXT("derive_static_meshes"), &DeriveStaticMeshes, 600.0f, {
+		MCPParam::Required(TEXT("items"), EType::Array, TEXT("[{sourcePath, destinationPath}], 1 to 500; the destination must not exist")).Items(EType::Object),
+		MCPParam::Optional(TEXT("keepMaterialSlots"), EType::Array, TEXT("Keep only the triangles of these material slots in LOD 0 (default keep all)")).Items(EType::Integer),
+		MCPParam::Optional(TEXT("recomputeNormals"), EType::Boolean, TEXT("LOD 0 build setting; omitted keeps the source's")),
+		MCPParam::Optional(TEXT("recomputeTangents"), EType::Boolean, TEXT("LOD 0 build setting; omitted keeps the source's")),
+		MCPParam::Optional(TEXT("removeDegenerates"), EType::Boolean, TEXT("LOD 0 build setting; omitted keeps the source's")),
+		MCPParam::Optional(TEXT("allowCPUAccess"), EType::Boolean, TEXT("bAllowCPUAccess on the new mesh; omitted keeps the source's")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save each new mesh (default true)")),
+	});
+	Registry.RegisterHandler(TEXT("analyze_mesh_topology"), &AnalyzeMeshTopology, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("StaticMesh")),
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")).Min(0),
+		MCPParam::Optional(TEXT("keepMaterialSlots"), EType::Array, TEXT("Only triangles of these material slots")).Items(EType::Integer),
+		MCPParam::Optional(TEXT("excludeMaterialSlots"), EType::Array, TEXT("Leave out triangles of these material slots")).Items(EType::Integer),
+		MCPParam::Optional(TEXT("weldTolerance"), EType::Number, TEXT("Weld vertices closer than this (cm) before counting edges (default exact position)")),
+	});
+	Registry.RegisterHandler(TEXT("read_mesh_normals_report"), &ReadMeshNormalsReport, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("StaticMesh or SkeletalMesh")),
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")).Min(0),
+		MCPParam::Optional(TEXT("splitAngleDeg"), EType::Number, TEXT("A vertex counts as split when two of its instances' normals differ by more than this (default 1)")),
+		MCPParam::Optional(TEXT("maxDiscontinuities"), EType::Integer, TEXT("Most split vertices listed, sharpest first (default 50)")).Min(0),
+	});
 	Registry.RegisterHandler(TEXT("get_mesh_bounds"), &GetMeshBounds, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("StaticMesh or SkeletalMesh asset path")),
 	});

@@ -122,6 +122,16 @@
       "summary": "ue-mcp build runs the engine's build script for the project's editor target and reports its exit"
     },
     {
+      "id": "cli.hub",
+      "group": "cli",
+      "summary": "ue-mcp hub run <test|suite> queues the runs through the project's daemon, on a hidden editor with --headless or the open one with --editor, waits for them, writes a JSON report and exits 0 only when every run passed"
+    },
+    {
+      "id": "cli.editor",
+      "group": "cli",
+      "summary": "ue-mcp editor requests lists the daemon's requests to stop, restart or rebuild the editor with every session's answer, and approve or deny decides one as a person"
+    },
+    {
       "id": "cli.doctor",
       "group": "cli",
       "summary": "ue-mcp doctor reports installed versions, client configs and running servers"
@@ -287,6 +297,11 @@
       "summary": "ue-mcp feedback list shows deferred feedback reports"
     },
     {
+      "id": "cli.feedback.list-posted",
+      "group": "cli",
+      "summary": "ue-mcp feedback list --posted shows every report this machine posted, from the server and the CLI, with each issue's state"
+    },
+    {
       "id": "cli.feedback.show",
       "group": "cli",
       "summary": "ue-mcp feedback show prints one deferred report"
@@ -360,6 +375,26 @@
       "id": "cli.flow.json",
       "group": "cli",
       "summary": "ue-mcp flow list|plan|run --json prints the flow tool's JSON result only"
+    },
+    {
+      "id": "cli.sources.list",
+      "group": "cli",
+      "summary": "ue-mcp sources list prints each source the project borrows, where it comes from, its pin and locked commit, and the load's warnings"
+    },
+    {
+      "id": "cli.sources.update",
+      "group": "cli",
+      "summary": "ue-mcp sources update [name] resolves the project's git sources again and writes ue-mcp-sources.lock, refusing a name the project does not declare"
+    },
+    {
+      "id": "cli.sources.frozen",
+      "group": "cli",
+      "summary": "ue-mcp sources list --frozen fails on a missing or stale lockfile entry and never writes the lockfile"
+    },
+    {
+      "id": "cli.sources.flows",
+      "group": "cli",
+      "summary": "a source's flows appear in ue-mcp flow list under their identity (<source>:<name>)"
     },
     {
       "id": "cli.plugin.install",
@@ -592,11 +627,6 @@
       "summary": "flow(run) runs a built-in flow against an editor"
     },
     {
-      "id": "flow.playtest",
-      "group": "flow",
-      "summary": "flow(run, playtest) drafts a test script with the flow model, checks it with pie(script_validate), returns refusals to the model and saves it with pie(script_create)"
-    },
-    {
       "id": "flow.agent.env-model",
       "group": "flow",
       "summary": "a flow agent step with no registered provider runs on ANTHROPIC_API_KEY"
@@ -677,9 +707,9 @@
       "summary": "the daemon reports native Win32 dialogs of the editor process on /v1/events and GET /v1/dialogs/native, and POST /v1/dialogs/native/press presses one by window handle"
     },
     {
-      "id": "daemon.script-events",
+      "id": "daemon.pie-events",
       "group": "daemon",
-      "summary": "the daemon streams PIE test script step events on /v1/events"
+      "summary": "the daemon republishes the editor's Play session notifications as pie.* on /v1/events and publishes the current state each time an editor attaches"
     },
     {
       "id": "daemon.reconnect",
@@ -735,6 +765,11 @@
       "id": "daemon.plugin-routes",
       "group": "daemon",
       "summary": "the daemon installs, updates and removes plugins over /v1/plugins"
+    },
+    {
+      "id": "daemon.plugin-ui",
+      "group": "daemon",
+      "summary": "the daemon lists and serves the views and row buttons plugins ship, runs a view's calls only to its own plugin's app-visible actions, and serves the sandbox proxy page on a second loopback origin"
     },
     {
       "id": "daemon.update",
@@ -797,6 +832,31 @@
       "summary": "two MCP sessions on one daemon: a lease one holds refuses the other's change naming the holder, a change takes a lease while two sessions share the editor, GET /v1/leases lists them, and they go when the session ends"
     },
     {
+      "id": "daemon.editor-consent",
+      "group": "daemon",
+      "summary": "stopping, restarting, rebuilding or patching a shared editor waits for consent: a lone session attests to its own subagents, other sessions are told in their next response and answer go, wait or block, holds and releases, external participants over /v1/disruptions, POST /v1/editor/* answering 409 until agreed, and people approving or denying"
+    },
+    {
+      "id": "daemon.hub.files",
+      "group": "daemon",
+      "summary": "The /v1/hub clip, arrangement and suite routes write text files under PlaytestHub/ in the project with stable formatting, refuse a clip with checks or with anything but Input Action lanes, a performer that is not a player and a suite loop with findings, refuse deleting what is still referenced, and list a hand-broken file as a problem without touching it"
+    },
+    {
+      "id": "daemon.hub.queue",
+      "group": "daemon",
+      "summary": "POST /v1/hub/queue queues a test or a suite's tests on this machine, skipping tests with no checks and refusing a headless run when no headless runner is set up; queued items wait while no editor is connected and can be taken out, and suites report quarantine and flaky marks"
+    },
+    {
+      "id": "daemon.hub.performers",
+      "group": "daemon",
+      "summary": "GET /v1/hub/performers lists the editor's player and remote clients a track can drive"
+    },
+    {
+      "id": "daemon.hub.play",
+      "group": "daemon",
+      "summary": "POST /v1/hub/play auditions an arrangement or region on the open editor from a playhead and looping, refused with the reason while the editor is in use; GET /v1/hub/play reads it and POST /v1/hub/play/stop stops it"
+    },
+    {
       "id": "package.dist-server",
       "group": "daemon",
       "summary": "the compiled package, laid out as npm installs it, starts from dist/index.js and serves what the source does"
@@ -817,6 +877,11 @@
       "summary": "the ue-mcp/daemon export resolves for daemon extensions"
     },
     {
+      "id": "exports.hub",
+      "group": "daemon",
+      "summary": "the ue-mcp/hub export resolves the Playtest Hub's contract without loading a Node module"
+    },
+    {
       "id": "exports.context-measurement",
       "group": "daemon",
       "summary": "the built package exports parseContextMeasurement and scopeBucket from ue-mcp/daemon and ships schemas/context-measurement.schema.json"
@@ -825,6 +890,11 @@
       "id": "plugin.load.inject",
       "group": "plugins",
       "summary": "a project plugin's inject tasks appear as actions on the target category and run"
+    },
+    {
+      "id": "plugin.load.settings",
+      "group": "plugins",
+      "summary": "a plugin's config defaults merge with the project's pluginConfig overrides and reach its tasks as this.config"
     },
     {
       "id": "plugin.load.provides",
@@ -837,6 +907,16 @@
       "summary": "a plugin's native module handlers become bridge-backed actions"
     },
     {
+      "id": "plugin.load.layers",
+      "group": "plugins",
+      "summary": "a plugin named only in ue-mcp.local.yml loads, and a version range there replaces ue-mcp.yml's"
+    },
+    {
+      "id": "plugin.load.sync",
+      "group": "plugins",
+      "summary": "server start reinstalls a plugin's skills and redeploys its native module when an earlier install recorded another version"
+    },
+    {
       "id": "plugin.load.version-gate",
       "group": "plugins",
       "summary": "a plugin whose minServerVersion is newer than the server is skipped with a reason"
@@ -845,6 +925,11 @@
       "id": "plugin.load.reserved-params",
       "group": "plugins",
       "summary": "a plugin action that declares a reserved routing parameter is dropped with a reason"
+    },
+    {
+      "id": "plugin.secrets",
+      "group": "plugins",
+      "summary": "a plugin's declared secrets are stored per user owner-only, delivered into the server's environment for its child processes, and never returned"
     },
     {
       "id": "plugin.load.flows",

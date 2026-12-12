@@ -41,6 +41,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshEditorSubsystem.h"
 #include "Misc/App.h"
 #include "TextureCompiler.h"
 #include "Animation/Skeleton.h"
@@ -67,7 +68,14 @@
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/TextKey.h"
 #include "Exporters/Exporter.h"
+#include "Exporters/FbxExportOption.h"
 #include "AssetExportTask.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/UnrealType.h"
+#include "StaticMeshCompiler.h"
+#include "SkinnedAssetCompiler.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 
@@ -383,6 +391,28 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportStaticMesh(const TSharedPtr<FJsonOb
 	const bool bHasUniformScale = HasParam(Params, TEXT("importUniformScale"));
 	const double UniformScale = OptionalNumber(Params, TEXT("importUniformScale"), 1.0);
 	const FString AssetName = OptionalString(Params, TEXT("name"));
+	// #1870: the FBX importer's own default is Ignore, which flushes a new
+	// mesh's vertex colours to white. Replace keeps the file's, as Interchange
+	// does by default.
+	const FString VertexColorOption = OptionalString(Params, TEXT("vertexColorImportOption"), TEXT("replace")).TrimStartAndEnd().ToLower();
+	FLinearColor VertexOverrideColor = FLinearColor::White;
+	const TSharedPtr<FJsonObject>* OverrideColorObj = nullptr;
+	if (TryGetObjectParam(Params, TEXT("vertexOverrideColor"), OverrideColorObj) && OverrideColorObj && (*OverrideColorObj).IsValid())
+	{
+		double Channel = 0.0;
+		if ((*OverrideColorObj)->TryGetNumberField(TEXT("r"), Channel)) VertexOverrideColor.R = (float)Channel;
+		if ((*OverrideColorObj)->TryGetNumberField(TEXT("g"), Channel)) VertexOverrideColor.G = (float)Channel;
+		if ((*OverrideColorObj)->TryGetNumberField(TEXT("b"), Channel)) VertexOverrideColor.B = (float)Channel;
+		if ((*OverrideColorObj)->TryGetNumberField(TEXT("a"), Channel)) VertexOverrideColor.A = (float)Channel;
+	}
+	EVertexColorImportOption::Type VertexColorImport = EVertexColorImportOption::Replace;
+	if (VertexColorOption == TEXT("ignore")) VertexColorImport = EVertexColorImportOption::Ignore;
+	else if (VertexColorOption == TEXT("override")) VertexColorImport = EVertexColorImportOption::Override;
+	else if (VertexColorOption != TEXT("replace"))
+	{
+		return MCPError(FString::Printf(
+			TEXT("vertexColorImportOption must be replace, ignore or override; got '%s'."), *VertexColorOption));
+	}
 
 	if (!FPaths::FileExists(FileName))
 	{
@@ -432,6 +462,11 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportStaticMesh(const TSharedPtr<FJsonOb
 		{
 			ImportUI->StaticMeshImportData->ImportUniformScale = (float)UniformScale;
 		}
+		if (ImportUI->StaticMeshImportData)
+		{
+			ImportUI->StaticMeshImportData->VertexColorImportOption = VertexColorImport;
+			ImportUI->StaticMeshImportData->VertexOverrideColor = VertexOverrideColor.ToFColor(/*bSRGB=*/true);
+		}
 
 		FbxFactory->ImportUI = ImportUI;
 	}
@@ -477,6 +512,11 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportStaticMesh(const TSharedPtr<FJsonOb
 	Result->SetArrayField(TEXT("importedAssets"), ImportedPaths);
 	Result->SetNumberField(TEXT("importedCount"), ImportedPaths.Num());
 	Result->SetBoolField(TEXT("success"), ImportedPaths.Num() > 0);
+	// glTF goes through Interchange, whose own pipeline decides vertex colours.
+	if (FbxFactory)
+	{
+		Result->SetStringField(TEXT("vertexColorImportOption"), VertexColorOption);
+	}
 	if (ImportedPaths.Num() == 0)
 	{
 		Result->SetStringField(TEXT("error"), TEXT("Import task completed but no assets were produced"));
@@ -488,6 +528,9 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportStaticMesh(const TSharedPtr<FJsonOb
 	return MCPResult(Result);
 }
 
+
+// Defined below, beside import_animation, which reports the same shape.
+static TSharedPtr<FJsonObject> MCPDescribeImportedAnimation(UAnimSequence* Seq);
 
 TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJsonObject>& Params)
 {
@@ -502,9 +545,11 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 	const bool bImportTextures = OptionalBool(Params, TEXT("importTextures"), true);
 	const bool bImportMorphTargets = OptionalBool(Params, TEXT("importMorphTargets"), true);
 	const bool bCreatePhysicsAsset = OptionalBool(Params, TEXT("createPhysicsAsset"), false);
+	const bool bImportAnimations = OptionalBool(Params, TEXT("importAnimations"), false);
 	const bool bReplaceExisting = OptionalBool(Params, TEXT("replaceExisting"), true);
 	const bool bSave = OptionalBool(Params, TEXT("save"), false);
 	const bool bDryRun = OptionalBool(Params, TEXT("dryRun"), false);
+	const bool bKeepLodBuildSettings = OptionalBool(Params, TEXT("keepLodBuildSettings"), false);
 	const double UniformScale = OptionalNumber(Params, TEXT("importUniformScale"), 1.0);
 	FString Importer = OptionalString(Params, TEXT("importer"), TEXT("auto")).ToLower();
 	if (Importer == TEXT("auto"))
@@ -521,11 +566,23 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 	const FString Destination = DestinationPath / AssetName;
 	if (AssetName.IsEmpty() || AssetName.Contains(TEXT("/")) || AssetName.Contains(TEXT(".")) || !FPackageName::IsValidLongPackageName(Destination)) return MCPError(TEXT("Invalid mesh destination: ") + Destination);
 	if (MCPIsProtectedAssetPath(Destination)) return MCPError(TEXT("Cannot import to a protected mount. This cannot be overridden; import into /Game or a plugin content folder."));
+	// A re-import resets each LOD's build settings to the importer's own
+	// (Interchange turns recompute normals back on), so keepLodBuildSettings
+	// reads them here and writes them back after the import (#1816).
+	TArray<FSkeletalMeshBuildSettings> KeptBuildSettings;
 	if (UObject* Existing = MCPLoadAssetObject(Destination))
 	{
 		if (!bReplaceExisting) return MCPError(TEXT("Destination exists and replaceExisting is false: ") + Destination);
-		if (!Cast<USkeletalMesh>(Existing)) return MCPAssetWrongTypeError(Destination, Existing, TEXT("SkeletalMesh"));
+		USkeletalMesh* ExistingMesh = Cast<USkeletalMesh>(Existing);
+		if (!ExistingMesh) return MCPAssetWrongTypeError(Destination, Existing, TEXT("SkeletalMesh"));
 		if (auto Blocked = MCPAssetWriteBlockedError(Existing, Destination, TEXT("import skeletal mesh"))) return Blocked;
+		if (bKeepLodBuildSettings)
+		{
+			for (int32 Lod = 0; Lod < ExistingMesh->GetLODNum(); ++Lod)
+			{
+				USkeletalMeshEditorSubsystem::GetLodBuildSettings(ExistingMesh, Lod, KeptBuildSettings.AddDefaulted_GetRef());
+			}
+		}
 	}
 	USkeleton* Skeleton = nullptr;
 	if (!SkeletonPath.IsEmpty())
@@ -564,7 +621,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 		Settings->SetBoolField(TEXT("MeshPipeline.bImportStaticMeshes"), false);
 		Settings->SetBoolField(TEXT("MeshPipeline.bImportMorphTargets"), bImportMorphTargets);
 		Settings->SetBoolField(TEXT("MeshPipeline.bCreatePhysicsAsset"), bCreatePhysicsAsset);
-		Settings->SetBoolField(TEXT("AnimationPipeline.bImportAnimations"), false);
+		Settings->SetBoolField(TEXT("AnimationPipeline.bImportAnimations"), bImportAnimations);
 		Settings->SetBoolField(TEXT("MaterialPipeline.bImportMaterials"), bImportMaterials);
 		Settings->SetBoolField(TEXT("MaterialPipeline.TexturePipeline.bImportTextures"), bImportTextures);
 		Settings->SetStringField(TEXT("CommonSkeletalMeshesAndAnimationsProperties.Skeleton"), Skeleton ? Skeleton->GetPathName() : TEXT("None"));
@@ -577,8 +634,31 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 			Settings->SetBoolField(TEXT("CommonSkeletalMeshesAndAnimationsProperties.bTryAutoSelectSkeleton"), false);
 		TArray<TSharedPtr<FJsonValue>> Applied;
 		if (!MCPApplyImportSettings({ Pipeline }, Settings, Applied, Error)) return MCPError(Error);
+		TArray<TSharedPtr<FJsonValue>> StackPipelines = { MakeShared<FJsonValueString>(Pipeline->GetPathName()) };
+		// The project's glTF stack follows the assets pipeline with the glTF
+		// pipeline, which turns glTF materials into instances of the predefined
+		// glTF materials with their textures assigned. Without it the materials
+		// come in with no texture connected.
+		const FString SourceExt = FPaths::GetExtension(FileName).ToLower();
+		if (SourceExt == TEXT("glb") || SourceExt == TEXT("gltf"))
+		{
+			UObject* GltfPipeline = nullptr;
+			if (UObject* Default = LoadObject<UObject>(nullptr, TEXT("/Interchange/Pipelines/DefaultGLTFPipeline.DefaultGLTFPipeline")))
+			{
+				GltfPipeline = DuplicateObject<UObject>(Default, GetTransientPackage());
+			}
+			else if (UClass* GltfClass = LoadClass<UObject>(nullptr, TEXT("/Script/InterchangePipelines.InterchangeGLTFPipeline")))
+			{
+				GltfPipeline = NewObject<UObject>(GetTransientPackage(), GltfClass);
+			}
+			if (GltfPipeline)
+			{
+				Roots.Add(MakeUnique<FGCRootScope>(GltfPipeline));
+				StackPipelines.Add(MakeShared<FJsonValueString>(GltfPipeline->GetPathName()));
+			}
+		}
 		auto StackSettings = MakeShared<FJsonObject>();
-		StackSettings->SetArrayField(TEXT("OverridePipelines"), { MakeShared<FJsonValueString>(Pipeline->GetPathName()) });
+		StackSettings->SetArrayField(TEXT("OverridePipelines"), StackPipelines);
 		if (!MCPApplyImportSettings({ Stack }, StackSettings, Applied, Error)) return MCPError(Error);
 		Task->Options = Stack;
 	}
@@ -590,7 +670,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 		UI->bAutomatedImportShouldDetectType = false;
 		UI->bImportMesh = true;
 		UI->bImportAsSkeletal = true;
-		UI->bImportAnimations = false;
+		UI->bImportAnimations = bImportAnimations;
 		UI->bImportMaterials = bImportMaterials;
 		UI->bImportTextures = bImportTextures;
 		UI->bCreatePhysicsAsset = bCreatePhysicsAsset;
@@ -620,16 +700,35 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 	for (const auto& Asset : ExistingAssets) ExistingPaths.Add(Asset.GetObjectPathString());
 	if (Skeleton) ExistingPaths.Add(Skeleton->GetPathName());
 	FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get().ImportAssetTasks({ Task });
-	TArray<TSharedPtr<FJsonValue>> ImportedPaths, Meshes, NewPaths;
+	TArray<TSharedPtr<FJsonValue>> ImportedPaths, Meshes, NewPaths, Animations;
 	bool bAllSaved = bSave;
 	for (UObject* Object : Task->GetObjects())
 	{
 		if (!Object) continue;
 		ImportedPaths.Add(MakeShared<FJsonValueString>(Object->GetPathName()));
+		if (UAnimSequence* Seq = Cast<UAnimSequence>(Object))
+		{
+			Animations.Add(MakeShared<FJsonValueObject>(MCPDescribeImportedAnimation(Seq)));
+		}
 		if (Object->GetOutermost()->GetName().StartsWith(DestinationPath + TEXT("/")) && !ExistingPaths.Contains(Object->GetPathName()))
 			NewPaths.Add(MakeShared<FJsonValueString>(Object->GetPathName()));
 		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(Object))
 		{
+			if (bKeepLodBuildSettings && Meshes.Num() == 0 && Mesh->GetPathName().StartsWith(Destination + TEXT(".")))
+			{
+				TArray<TSharedPtr<FJsonValue>> Restored;
+				for (int32 Lod = 0; Lod < KeptBuildSettings.Num() && Lod < Mesh->GetLODNum(); ++Lod)
+				{
+					FSkeletalMeshBuildSettings Current;
+					USkeletalMeshEditorSubsystem::GetLodBuildSettings(Mesh, Lod, Current);
+					const FSkeletalMeshBuildSettings& Kept = KeptBuildSettings[Lod];
+					if (FSkeletalMeshBuildSettings::StaticStruct()->CompareScriptStruct(&Current, &Kept, PPF_None)) continue;
+					USkeletalMeshEditorSubsystem::SetLodBuildSettings(Mesh, Lod, Kept);
+					Restored.Add(MakeShared<FJsonValueNumber>(Lod));
+				}
+				Result->SetArrayField(TEXT("restoredLodBuildSettings"), Restored);
+				Result->SetNumberField(TEXT("keptLodBuildSettings"), KeptBuildSettings.Num());
+			}
 			auto ReadParams = MakeShared<FJsonObject>();
 			ReadParams->SetStringField(TEXT("assetPath"), Mesh->GetPathName());
 			Meshes.Add(GetMeshInfo(ReadParams));
@@ -655,6 +754,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::ImportSkeletalMesh(const TSharedPtr<FJson
 	}
 	Result->SetArrayField(TEXT("importedAssets"), ImportedPaths);
 	Result->SetArrayField(TEXT("meshes"), Meshes);
+	Result->SetArrayField(TEXT("animations"), Animations);
 	Result->SetNumberField(TEXT("importedCount"), ImportedPaths.Num());
 	Result->SetBoolField(TEXT("saved"), bAllSaved && Meshes.Num() > 0);
 	Result->SetBoolField(TEXT("success"), Meshes.Num() > 0 && (!bSave || bAllSaved));
@@ -3442,7 +3542,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetDataTableRow(const TSharedPtr<FJsonObj
 TSharedPtr<FJsonValue> FAssetHandlers::RemoveDataTableRow(const TSharedPtr<FJsonObject>& Params)
 {
 	const bool bSave = OptionalBool(Params, TEXT("save"), true);
-	if (HasParam(Params, TEXT("rowNames")) || !bSave) return RemoveDataTableRows(Params);
+	if (HasParam(Params, TEXT("rowNames")) || OptionalBool(Params, TEXT("dryRun"), false) || !bSave) return RemoveDataTableRows(Params);
 	FString RowName;
 	const TSharedPtr<FJsonValue> MissingRowName = RequireString(Params, TEXT("rowName"), RowName);
 	FString AssetPath;
@@ -5155,6 +5255,37 @@ TSharedPtr<FJsonValue> FAssetHandlers::ReimportAsset(const TSharedPtr<FJsonObjec
 // --- Socket Handlers --------------------------------------------------
 
 
+// #2189: the glTF exporter lives in the GLTFExporter plugin, which the bridge
+// does not link against. Its options class is found by name, loading the
+// module first when the plugin is enabled but not loaded yet.
+static UClass* MCPExportFindGLTFOptionsClass()
+{
+	const TCHAR* ClassPath = TEXT("/Script/GLTFExporter.GLTFExportOptions");
+	UClass* OptionsClass = FindObject<UClass>(nullptr, ClassPath);
+	if (!OptionsClass && FModuleManager::Get().ModuleExists(TEXT("GLTFExporter")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("GLTFExporter"));
+		OptionsClass = FindObject<UClass>(nullptr, ClassPath);
+	}
+	return OptionsClass;
+}
+
+/** Sets a reflected bool or int32 option by name; false when this engine's options class lacks it. */
+static bool MCPExportSetOption(UObject* Options, const TCHAR* Name, int32 Value)
+{
+	if (FBoolProperty* BoolProp = FindFProperty<FBoolProperty>(Options->GetClass(), Name))
+	{
+		BoolProp->SetPropertyValue_InContainer(Options, Value != 0);
+		return true;
+	}
+	if (FIntProperty* IntProp = FindFProperty<FIntProperty>(Options->GetClass(), Name))
+	{
+		IntProp->SetPropertyValue_InContainer(Options, Value);
+		return true;
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------------------
 // export_asset - Export an asset to disk (DataTable → JSON/CSV, Texture2D → PNG, etc.)
 // ---------------------------------------------------------------------------
@@ -5169,6 +5300,15 @@ TSharedPtr<FJsonValue> FAssetHandlers::ExportAsset(const TSharedPtr<FJsonObject>
 	const FString RequestedFormat = OptionalString(Params, TEXT("format")).ToLower();
 	const bool bDryRun = OptionalBool(Params, TEXT("dryRun"), false);
 	const bool bReplaceExisting = OptionalBool(Params, TEXT("replaceExisting"), true);
+	// #2189: the mesh options, read here for the same reason.
+	const bool bHasLod = HasParam(Params, TEXT("lod"));
+	const int32 ExportLod = OptionalInt(Params, TEXT("lod"), 0);
+	const bool bHasLevelOfDetail = HasParam(Params, TEXT("levelOfDetail"));
+	const bool bLevelOfDetail = OptionalBool(Params, TEXT("levelOfDetail"), false);
+	const bool bHasMorphTargets = HasParam(Params, TEXT("includeMorphTargets"));
+	const bool bIncludeMorphTargets = OptionalBool(Params, TEXT("includeMorphTargets"), false);
+	const bool bHasCollision = HasParam(Params, TEXT("collision"));
+	const bool bCollision = OptionalBool(Params, TEXT("collision"), false);
 
 	// #930: same resolution as asset(read), which opened assets this action
 	// reported as missing.
@@ -5219,6 +5359,96 @@ TSharedPtr<FJsonValue> FAssetHandlers::ExportAsset(const TSharedPtr<FJsonObject>
 			return MCPError(TEXT("MaterialInstance format=json requires a .json outputPath"));
 		if (bJsonExtension) InstanceData = FMaterialHandlers::DescribeMaterialInstance(Instance);
 	}
+
+	// #2189: mesh export options. FBX writes LOD 0, or every LOD as an LOD
+	// group with levelOfDetail; glTF writes the one LOD named by lod.
+	UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset);
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset);
+	const FString OutputExtension = FPaths::GetExtension(AbsOutputPath).ToLower();
+	const bool bFbxOutput = OutputExtension == TEXT("fbx");
+	const bool bGltfOutput = OutputExtension == TEXT("glb") || OutputExtension == TEXT("gltf");
+	// A mesh still compiling reads as having no render LODs.
+	if (StaticMesh) FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
+	if (SkeletalMesh)
+	{
+		USkinnedAsset* const Compiling[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(Compiling);
+	}
+	int32 MeshLodCount = 0;
+	if (StaticMesh) MeshLodCount = StaticMesh->GetNumLODs();
+	if (SkeletalMesh) MeshLodCount = SkeletalMesh->GetLODNum();
+	if (!StaticMesh && !SkeletalMesh && (bHasLod || bHasLevelOfDetail || bHasMorphTargets || bHasCollision))
+	{
+		return MCPError(FString::Printf(TEXT("lod, levelOfDetail, includeMorphTargets and collision apply to static and skeletal meshes; '%s' is a %s."), *AssetPath, *Asset->GetClass()->GetName()));
+	}
+	if ((StaticMesh || SkeletalMesh) && !RequestedFormat.IsEmpty() && RequestedFormat != OutputExtension)
+	{
+		return MCPError(FString::Printf(TEXT("format '%s' does not match the outputPath extension '.%s'. Mesh exports pick the exporter from the extension: use .fbx, .glb or .gltf."), *RequestedFormat, *OutputExtension));
+	}
+	if (StaticMesh || SkeletalMesh)
+	{
+		if (ExportLod < 0 || ExportLod >= FMath::Max(MeshLodCount, 1))
+		{
+			return MCPError(FString::Printf(TEXT("lod %d is out of range: '%s' has %d LOD(s), 0 to %d."), ExportLod, *AssetPath, MeshLodCount, FMath::Max(MeshLodCount - 1, 0)));
+		}
+		if (bFbxOutput && ExportLod != 0)
+		{
+			return MCPError(TEXT("The FBX exporter writes LOD 0, or every LOD with levelOfDetail=true. To export one other LOD on its own, write a .glb or .gltf file."));
+		}
+		if (bGltfOutput && bHasLevelOfDetail)
+		{
+			return MCPError(TEXT("levelOfDetail applies to FBX output. A glTF file holds one LOD: choose it with lod."));
+		}
+		if (bHasCollision && !bFbxOutput)
+		{
+			return MCPError(TEXT("collision applies to FBX output only."));
+		}
+		if (bHasCollision && !StaticMesh)
+		{
+			return MCPError(TEXT("collision applies to static meshes: the FBX exporter writes no collision for a skeletal mesh."));
+		}
+		if (bHasMorphTargets && !SkeletalMesh)
+		{
+			return MCPError(TEXT("includeMorphTargets applies to skeletal meshes; a static mesh has no morph targets."));
+		}
+		if ((bHasLod || bHasLevelOfDetail || bHasMorphTargets) && !bFbxOutput && !bGltfOutput)
+		{
+			return MCPError(FString::Printf(TEXT("lod, levelOfDetail and includeMorphTargets apply to .fbx, .glb and .gltf output, not '.%s'."), *OutputExtension));
+		}
+	}
+
+	UObject* ExportOptions = nullptr;
+	bool bAllLods = false;
+	if ((StaticMesh || SkeletalMesh) && bFbxOutput)
+	{
+		// Start from the editor's saved FBX export settings, which is what an
+		// export without options has always used, then apply what was passed.
+		UFbxExportOption* FbxOptions = NewObject<UFbxExportOption>();
+		FbxOptions->LoadOptions();
+		if (bHasLevelOfDetail) FbxOptions->LevelOfDetail = bLevelOfDetail;
+		if (bHasMorphTargets) FbxOptions->bExportMorphTargets = bIncludeMorphTargets;
+		if (bHasCollision) FbxOptions->Collision = bCollision;
+		bAllLods = FbxOptions->LevelOfDetail && MeshLodCount > 1;
+		ExportOptions = FbxOptions;
+	}
+	else if (bGltfOutput)
+	{
+		UClass* GltfOptionsClass = MCPExportFindGLTFOptionsClass();
+		if (!GltfOptionsClass)
+		{
+			return MCPError(TEXT("glTF export needs the glTF Exporter plugin (GLTFExporter), which is not enabled in this project. Enable it in Edit > Plugins and restart the editor, or export to .fbx."));
+		}
+		UObject* GltfOptions = NewObject<UObject>(GetTransientPackage(), GltfOptionsClass);
+		if (StaticMesh || SkeletalMesh)
+		{
+			if (!MCPExportSetOption(GltfOptions, TEXT("DefaultLevelOfDetail"), ExportLod))
+				return MCPError(TEXT("This engine's glTF exporter has no DefaultLevelOfDetail option, so lod cannot be applied."));
+			if (bHasMorphTargets && !MCPExportSetOption(GltfOptions, TEXT("bExportMorphTargets"), bIncludeMorphTargets ? 1 : 0))
+				return MCPError(TEXT("This engine's glTF exporter has no bExportMorphTargets option, so includeMorphTargets cannot be applied."));
+		}
+		ExportOptions = GltfOptions;
+	}
+	FGCRootScope ExportOptionsRoot(ExportOptions);
 
 	// Whether the output file was already there decides whether this call
 	// created one or overwrote one. bReplaceIdentical below is true, so
@@ -5281,6 +5511,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::ExportAsset(const TSharedPtr<FJsonObject>
 		ExportTask->bAutomated = true;
 		ExportTask->bPrompt = false;
 		ExportTask->bReplaceIdentical = true;
+		ExportTask->Options = ExportOptions;
 
 		bool bSuccess = UExporter::RunAssetExportTask(ExportTask);
 
@@ -5302,6 +5533,37 @@ TSharedPtr<FJsonValue> FAssetHandlers::ExportAsset(const TSharedPtr<FJsonObject>
 		Result->SetNumberField(TEXT("rowCount"), DataTable->GetRowMap().Num());
 	}
 	Result->SetNumberField(TEXT("bytes"), IFileManager::Get().FileSize(*AbsOutputPath));
+	// #2189: what went into the file, counted at the exported LOD (LOD 0 when
+	// an FBX holds every LOD).
+	if (StaticMesh || SkeletalMesh)
+	{
+		Result->SetStringField(TEXT("format"), OutputExtension);
+		Result->SetNumberField(TEXT("lod"), ExportLod);
+		Result->SetBoolField(TEXT("allLods"), bAllLods);
+		Result->SetNumberField(TEXT("lodCount"), MeshLodCount);
+		if (StaticMesh)
+		{
+			Result->SetNumberField(TEXT("vertexCount"), StaticMesh->GetNumVertices(ExportLod));
+			Result->SetNumberField(TEXT("triangleCount"), StaticMesh->GetNumTriangles(ExportLod));
+			Result->SetNumberField(TEXT("materialCount"), StaticMesh->GetStaticMaterials().Num());
+		}
+		else
+		{
+			int32 Vertices = 0, Triangles = 0;
+			const FSkeletalMeshModel* Model = SkeletalMesh->GetImportedModel();
+			if (Model && Model->LODModels.IsValidIndex(ExportLod))
+			{
+				const FSkeletalMeshLODModel& LodModel = Model->LODModels[ExportLod];
+				Vertices = static_cast<int32>(LodModel.NumVertices);
+				for (const FSkelMeshSection& Section : LodModel.Sections) Triangles += static_cast<int32>(Section.NumTriangles);
+			}
+			Result->SetNumberField(TEXT("boneCount"), SkeletalMesh->GetRefSkeleton().GetNum());
+			Result->SetNumberField(TEXT("vertexCount"), Vertices);
+			Result->SetNumberField(TEXT("triangleCount"), Triangles);
+			Result->SetNumberField(TEXT("materialCount"), SkeletalMesh->GetMaterials().Num());
+			Result->SetNumberField(TEXT("morphTargetCount"), SkeletalMesh->GetMorphTargets().Num());
+		}
+	}
 	if (InstanceData.IsValid())
 	{
 		Result->SetStringField(TEXT("format"), TEXT("json"));

@@ -22,9 +22,17 @@ public:
 
 	static TSharedPtr<FJsonValue> ViewTrace(const TSharedPtr<FJsonObject>& Params);
 
+	// Live streaming over Pixel Streaming 2 (PIEHandlers_Stream.cpp)
+	static TSharedPtr<FJsonValue> PieStreamStart(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieStreamStop(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieStreamStatus(const TSharedPtr<FJsonObject>& Params);
+
 	// PIE inspection
 	static TSharedPtr<FJsonValue> GetPieAnimState(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> GetPieAnimProperties(const TSharedPtr<FJsonObject>& Params);
+	// #1810: play, seek, pause, resume and stop a montage on a PIE actor.
+	static TSharedPtr<FJsonValue> PieMontage(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieActiveSounds(const TSharedPtr<FJsonObject>& Params);
 
 	// Session log / errors
 	static TSharedPtr<FJsonValue> PieSessionErrors(const TSharedPtr<FJsonObject>& Params);
@@ -105,20 +113,12 @@ public:
 	static TSharedPtr<FJsonValue> PieObserveList(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> PieObserveRead(const TSharedPtr<FJsonObject>& Params);
 
-	// Test scripts
-	static void RegisterScriptHandlers(FMCPHandlerRegistry& Registry);
-	static TSharedPtr<FJsonValue> PieScriptCreate(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptRead(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptUpdate(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptDelete(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptValidate(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptValues(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptList(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptRun(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptStatus(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptStop(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptVerdict(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptResults(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptRuns(const TSharedPtr<FJsonObject>& Params);
-	static TSharedPtr<FJsonValue> PieScriptReplay(const TSharedPtr<FJsonObject>& Params);
+	// Playtest Hub: play an arrangement or a region, record into a clip (PIEHandlers_Arrangement.cpp)
+	static void RegisterArrangementHandlers(FMCPHandlerRegistry& Registry);
+	static TSharedPtr<FJsonValue> PieArrangementPlay(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieArrangementStatus(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieArrangementStop(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieArrangementVerdict(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieClipRecordStart(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> PieClipRecordStop(const TSharedPtr<FJsonObject>& Params);
 };

@@ -2,13 +2,12 @@
 import type { ToolDef } from "../surface/tool-types.js";
 import { categoryTool } from "../surface/category-tool.js";
 import { specBp, schema as specSchema } from "./specs/pie.generated.js";
-import { scriptRunFollowUp, scriptStatusFollowUp } from "../pie/script-watch.js";
 import { driveFollowUp } from "../pie/drive-wait.js";
 import { boundedRequestIds } from "../pie/remote-ids.js";
 
 export const pieTool: ToolDef = categoryTool(
   "pie",
-  "PIE testing: record, replay and observe Play-In-Editor sessions, diff runs, inject input, drive remote players, and run test scripts with auto and manual steps. Starting PIE itself is editor(play_in_editor).",
+  "PIE testing: record, replay and observe Play-In-Editor sessions, diff runs, inject input, drive remote players, and play Playtest Hub arrangements. Starting PIE itself is editor(play_in_editor).",
   {
     view_trace: specBp("read", "Trace the live PIE player viewpoint. Returns viewLocation, viewRotation, viewDirection and line; sweepRadius also returns a sphere sweep. Each hit includes component collision state, channel response, blocksVisibility and owner label/class. Ignores the viewing pawn by default; requires running PIE.", "pie_view_trace"),
     inject_input:         specBp("mutate", "Inject one frame of an Enhanced Input action into a PIE player. client 1..N relays to a remote player.", "pie_inject_input"),
@@ -22,14 +21,17 @@ export const pieTool: ToolDef = categoryTool(
     },
     drive_status:         specBp("read", "A pawn drive's state and sampled track; includeSamples=false for the summary only.", "pie_drive_status"),
     drive_stop:           specBp("mutate", "End a pawn drive now and return its track; alreadyStopped when it had ended.", "pie_drive_stop"),
-    clients:              specBp("read", "List a networked PIE session's players: client 0 is the editor's own player, 1..N remote players in join order with ready and log_file. pie_worlds lists each PIE world's pie_instance, net_mode and local players, the numbers script_run and inject_input take as pie_instance and client_id.", "pie_clients"),
+    stream_start:         specBp("mutate", "Stream PIE (default), the active level viewport or the whole editor live over Pixel Streaming 2: the editor's streamer connects to signallingUrl as streamerId and sends each viewer that joins there a WebRTC offer, so a browser or phone watches and plays with peer-to-peer video. Needs the PixelStreaming2 plugin enabled and an editor that renders (window offscreen is fine, -nullrhi is not). signallingUrl is passed through exactly as given. With source pie the streamer is connected only while PIE runs: with no PIE running it returns armed: true and streaming: false, then connects when PIE starts and disconnects when it ends, every session until stream_stop. A second call replaces the running stream. Rolls back with stream_stop.", "pie_stream_start"),
+    stream_stop:          specBp("mutate", "Stop the stream and disarm it; alreadyStopped when nothing was streaming. Rolls back with stream_start and the stopped stream's settings.", "pie_stream_stop"),
+    stream_status:        specBp("read", "Whether streaming is available (pluginEnabled, available), and the running stream: streaming, armed, signallingConnected, connectedPeers and peerIds, with the streamerId, signallingUrl, source, codec, fps and resolution it was started with.", "pie_stream_status"),
+    clients:              specBp("read", "List a networked PIE session's players: client 0 is the editor's own player, 1..N remote players in join order with ready and log_file. pie_worlds lists each PIE world's pie_instance, net_mode and local players, the numbers inject_input takes as pie_instance and client_id.", "pie_clients"),
     send_key:             specBp("mutate", "Send a key (an FKey name such as Right, Enter, Tab, Gamepad_DPad_Down) or typed text through Slate to one PIE player's UI, as that player's Slate user. This is the path that moves focus and presses buttons in a menu in UI-only input mode, which inject_input never reaches. event is press (default, down then up), down or up. pie_instance and client_id pick the player as inject_input takes them; omitted, the editor's own player. Returns the key's down and up handled flags and the focus before and after, with the UMG widget name. Every PIE window in one process shares one Slate user, so focus the target client's widget with widget(set_runtime_focus, pieInstance) first.", "pie_send_key"),
     console:              specBp("mutate", "Run a console command in a remote player's own process (client 1..N). The editor's own PIE player is editor(execute_command, world=\"pie\").", "pie_console"),
     remote_result:        boundedRequestIds(specBp("read", "Whether a request relayed to a remote player ran: reported, ok, finished, error.", "pie_remote_result")),
     uat_run:              specBp("mutate", "Run a multiplayer acceptance scenario unattended: opens its map, starts PIE with its players, drives each step, judges it from the host and client logs, stops PIE and writes report.md and report.json. Poll uat_status.", "pie_uat_run"),
     uat_status:           specBp("read", "State of the current or last acceptance run: per-step results, verdict and report_dir.", "pie_uat_status"),
     uat_abort:            specBp("mutate", "End the acceptance run early; it stops PIE and reports what it reached.", "pie_uat_abort"),
-    record_arm:           specBp("mutate", "Arm the PIE recorder; it starts on BeginPIE and finalizes on EndPIE into Saved/MCPRecordings/<id>. Rolls back with record_disarm.", "pie_record_arm"),
+    record_arm:           specBp("mutate", "Arm the PIE recorder; it starts on BeginPIE and finalizes on EndPIE into Saved/MCPRecordings/<id>. track_values samples numbers each frame into the CSV: a pawn property path, <Actor>.<path>, sub:<Class>.<path>, bone:<Bone>.<channel>, or bb:<Actor>.<Key> for a blackboard key on an NPC's AI controller (.x/.y/.z for a vector key), so NPC memory can be read over time beside track_actors positions (#2080). Rolls back with record_disarm.", "pie_record_arm"),
     record_disarm:        specBp("mutate", "Cancel an armed recording.", "pie_record_disarm"),
     record_stop:          specBp("mutate", "Finalize the recording in flight.", "pie_record_stop"),
     record_status:        specBp("read", "Recorder state, id, frame, elapsed time and pie_active. While waiting_for_pawn: waiting_for (what is missing) and pie_worlds (each PIE world's pie_instance, net_mode, players and pawns).", "pie_record_status"),
@@ -63,36 +65,21 @@ export const pieTool: ToolDef = categoryTool(
     observe_list:         specBp("read", "List observation runs.", "pie_observe_list"),
     observe_read:         specBp("read", "Read an observation artifact; file=series returns per-channel time series.", "pie_observe_read"),
     anim_state:           specBp("read", "A PIE actor's anim instance: active montage and state machine states.", "pie_anim_state"),
+    active_sounds:        specBp("read", "Sounds playing in the PIE world, read from that world's own audio device (console au.DumpActiveSounds reads the editor's device and misses them): playingComponents (sound, owner actor, component, volume and pitch multipliers, location) and audioDevice.activeSounds (sound, owner, playbackTime, resolved volume). silentComponents lists auto-activating ones that are not playing, with the reason, such as a world with no audio device.", "pie_active_sounds"),
+    montage:              specBp("mutate", "Play, seek, pause, resume or stop an AnimMontage on a PIE actor's skeletal mesh, or read its status (op). play takes montagePath, rate, position and section; seek moves an active montage to position or section; pause=true on play or seek holds the pose exactly there in the same call. The mesh is re-posed at once, so a bone read or capture straight after sees the held frame. Returns montage, active, playing, position, section, playRate and length. Runtime only: gone when PIE stops.", "pie_montage"),
     anim_properties:      specBp("read", "UPROPERTY values on a PIE actor's anim instance.", "pie_anim_properties"),
     session_errors:       specBp("read", "Deduped errors and warnings logged during a PIE session, with Blueprint exceptions.", "pie_session_errors"),
     session_log:          specBp("read", "Paged Output Log lines captured during a PIE session, with filters.", "pie_session_log"),
     perf_summary:         specBp("read", "A recording's frametime avg/p50/p99/max, game/render/gpu ms, peak memory and worst hitches.", "pie_perf_summary"),
-    script_create:        specBp("mutate", "Create a test script asset: steps of {instruction, judge auto|manual, arrange, act, expect {value, op decreasing|increasing|eq|gt|lt|visible|exists|triggered, target, within_ms, client}}. arrange takes a scenario's spawn|set|call entries and act takes uat_run's step actions (place, press, inject, hold, tape, console, capture, key, wait_ms); they run in that order before the expect window, which counts from the end of act. op triggered waits for the person playing to fire the Input Action value names (e.g. /Game/Input/IA_Interact) on player client (0 or absent the editor's own player, 1..N a remote player): only a fresh trigger after act ends counts, not input still held when the window opens, the evidence records triggered_at_ms and action_value, and within_ms 0 or absent waits with no timeout until it fires or script_stop. Always saves, returning what the check finds as warnings [{step, field, message, candidates}]: an expect.value the level, player pawn and profile do not resolve, an op or target the value's type cannot meet, an actor, actor class or Input Action arrange, act or a triggered expect name that does not exist, or no auto step without manual_only=true. resolve_in_pie=true on a step defers a value that only exists in PIE. Refused (INVALID_SCRIPT_STEPS, errors in the same shape) only when the script cannot be written: no steps, a step that does not parse, or a map (e.g. /Game/Maps/L_Arena) that is not a level.", "pie_script_create"),
-    script_read:          specBp("read", "Read a test script.", "pie_script_read"),
-    script_update:        specBp("mutate", "Update a test script; steps given replace the stored ones. Checks the result like script_create when steps, profile, map or manual_only change, and saves with its findings as warnings; refuses only what cannot be written.", "pie_script_update"),
-    script_validate:      specBp("read", "Check steps the way script_create does without saving anything: valid, and errors [{step, field, message, candidates}] for every finding script_create would return as a warning or refuse.", "pie_script_validate"),
-    script_values:        specBp("read", "What a script can name in the open level: the player pawn's readable value paths with kind and type, pawn_channels read off the sampled pawn with no profile (pos_x, vel_z, rot_yaw, speed2d, ...), level actors, classes the game mode spawns, Widget Blueprints and the profile's tracked values. target adds which actors are of that class and whether it is the player pawn.", "pie_script_values"),
-    script_delete:        { ...specBp("mutate", "Delete a test script (confirm=true).", "pie_script_delete"), destructive: true },
-    script_list:          specBp("read", "List test scripts, each with map and last_run: its newest run's run_id, state, started_at, ended_at, summary and results_path, or null.", "pie_script_list"),
-    script_run: {
-      ...specBp("mutate", "Run a test script in PIE: opens the script's map first when another level is open, refusing when that level has unsaved changes or PIE is running elsewhere; arms the observer and, unless record=false, the recorder; mode=manual instead starts no PIE, observer or recording, leaves auto steps unchecked and puts every manual step up for its verdict at once; evaluates auto steps live and marks each pass or fail; waits on manual steps for verdicts, asked through an elicitation form when the client supports one, otherwise through verdict. Writes results.json beside the observation. wait=true returns once the run finishes.", "pie_script_run"),
-      followUp: scriptRunFollowUp,
-    },
-    script_status: {
-      ...specBp("read", "A script run's state, steps and events since since_seq. wait=true blocks until it finishes or needs a verdict.", "pie_script_status"),
-      followUp: scriptStatusFollowUp,
-    },
-    script_stop:          specBp("mutate", "End a script run now; unsettled steps stay pending and results.json is written.", "pie_script_stop"),
-    verdict:              specBp("mutate", "Record a manual step's verdict: pass, fail or skip, with a note. source=agent marks the calling agent's own judgement and needs evidence {note, captures?}; a step with agent_judgeable=false takes only a person's verdict.", "pie_script_verdict"),
-    script_results:       specBp("read", "Read a finished run's results.json.", "pie_script_results"),
-    script_runs:          specBp("read", "List script runs newest first, the active one included: run_id, script, started_at, ended_at, state, summary, per-step results and results_path. script narrows to one script's runs.", "pie_script_runs"),
-    script_replay: {
-      ...specBp("mutate", "Replay a finished run's recording in the level it ran in and re-evaluate its auto steps at their recorded offsets; manual steps keep their verdicts. Reports regressions.", "pie_script_replay"),
-      followUp: scriptRunFollowUp,
-    },
+    arrangement_play:     specBp("mutate", "Play a Playtest Hub arrangement, or one region of it, in one PIE session: the hub hands over the arrangement with every clip its tracks place. Loads its level, starts PIE (pieStarted), and feeds each track's Input Action lanes to its player (the editor's own or a remote client). Judges the Checks track: by_end, throughout, hold (playback stands until true or its timeout) and manual (PIE pauses for arrangement_verdict). A region plays from frame 0 to its end and judges the checks that start inside it. from starts at the playhead, skipping checks before it; loop goes back to the loop start (from, else the region's start, else 0) at the end until arrangement_stop, reporting pass. Ends the PIE session it started when it finishes. The hub's own tools queue and record runs; this is what they call.", "pie_arrangement_play"),
+    arrangement_status:   specBp("read", "A play's state (starting, running, awaiting_verdict, finished, stopped or error), frame, each check's status, frame and message, and pieStarted.", "pie_arrangement_status"),
+    arrangement_stop:     specBp("mutate", "End a play now: unsettled checks fail, pending ones are skipped, and the PIE session it started ends.", "pie_arrangement_stop"),
+    arrangement_verdict:  specBp("mutate", "Answer a manual check a play is paused on: pass or fail, with a note. PIE resumes once no check waits.", "pie_arrangement_verdict"),
+    clip_record_start:    specBp("mutate", "Record a performance into a clip: starts PIE and records the editor's player's Input Actions. With punch it plays the clip from frame 0 with the person's input locked out and records from `from` to `to`, replacing that range.", "pie_clip_record_start"),
+    clip_record_stop:     specBp("mutate", "End the recording and answer the clip {rate, length, input} with the take merged in. Nothing is saved; the hub saves it.", "pie_clip_record_stop"),
   },
   {
     // #1057: every key the pie handlers declare, generated from their C++ registrations.
     ...specSchema,
-  }, { label: { text: "pie testing", description: "record, replay and diff PIE sessions, input injection, test scripts", keywords: ["play in editor"] } },
+  }, { label: { text: "pie testing", description: "record, replay and diff PIE sessions, input injection, Playtest Hub arrangements", keywords: ["play in editor"] } },
 );

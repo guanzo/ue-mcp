@@ -1,3 +1,7 @@
+---
+description: "Fixes for common problems: an editor that does not connect, plugin build failures, an install stuck on an old version, asset paths and class names."
+---
+
 # Troubleshooting
 
 ## Connection Issues
@@ -73,6 +77,16 @@ The reason names each missing module and who owns it:
 
 - **A project module or project plugin module** is reported as `Not built: <Module>`. Build with `project(build)`, fix what it reports, then answer the prompt or stop the editor.
 - **A module of an engine plugin** (its `.uplugin` sits under the engine's `Engine/Plugins` folder) is reported with the plugin name and its `.uplugin` path. A project build cannot compile it. Verify the engine install in the Epic Games Launcher, or disable that plugin for the project by adding `{"Name": "<Plugin>", "Enabled": false}` to the `Plugins` array of the `.uproject`, then start the editor again.
+
+### The bridge was built for a different engine build
+
+**Symptom:** the editor asks to rebuild `UE_MCP_Bridge` on every launch, its log says `Skipping out-of-date modules in manifest ... (BuildId A != B)`, and `ue-mcp status` reports `bridge_engine_mismatch`.
+
+Unreal loads a plugin module only when its BuildId matches the engine's. Two previews or hotfixes of one engine version have different BuildIds, so prebuilt binaries from one do not load in the other. The engine's BuildId is in `Engine/Binaries/Win64/UnrealEditor.modules`, and the plugin's is in its own `Binaries/Win64/UnrealEditor.modules`.
+
+A binary install compares the two before laying anything down. With a C++ toolchain on the machine it installs the bridge source instead and builds it at the next start through ue-mcp. Without one it stops with both BuildIds named. Install the toolchain and run the command again, or update the engine to the build the binaries name.
+
+`bridge_engine_mismatch` also covers a project's `UE_MCP_Studio` plugin built for another engine build, plugin module manifests that disagree with each other, and an install marker naming a different release than the plugin descriptor, which means the folder mixes files from two releases. To fix any of these, stop the editor and run `project(build)`. For a binary install this replaces the prebuilt binaries with source and compiles it, which needs a C++ toolchain. The problem carries `action: "rebuild"` and the BuildIds in `engineMismatch`.
 
 ### A call timed out: did it happen or not?
 
@@ -161,7 +175,7 @@ Lifecycle actions are not affected by the last case: they use the addressed proj
 1. **Engine plugins.** The bridge's `.uplugin` depends on `PythonScriptPlugin`, `EnhancedInput`, `GameplayAbilities`, `Niagara`, `PCG`, `ControlRig`, `StateTree` and others ([full list](configuration.md#plugin-deployment)). Unreal enables them with the bridge. If an error names one, make sure the `.uproject` does not disable it.
 2. **Engine version.** The supported range is UE <!-- count:engineRange -->5.4 to 5.9<!-- /count -->. Check the build log for the first error.
 3. **Rebuild from clean.** Delete `<Project>/Plugins/UE_MCP_Bridge/Binaries/` and `<Project>/Plugins/UE_MCP_Bridge/Intermediate/`, then run `npx ue-mcp build`.
-4. **No C++ toolchain.** Use prebuilt binaries instead: remove `Plugins/UE_MCP_Bridge/` and run `npx ue-mcp init --install=binary`.
+4. **No C++ toolchain.** Switch to prebuilt binaries with the editor closed: `npx ue-mcp init --install=binary`.
 
 ### build_project fails with LNK1104 and no editor is running
 
@@ -229,6 +243,12 @@ if hit.hit:
 ```
 
 The result carries `hit`, `location`, `impact_point`, `impact_normal`, `distance`, `actor_path`, `actor_label`, `component_name`, `physical_material`, `world` and `error` (empty when the trace ran). The class exists whenever the bridge is loaded.
+
+## Editor Crash When a Script Drives an Asset Editor's Preview
+
+A script that reaches into an open asset editor's preview scene, such as the skeletal mesh or animation editor's `DebugSkelMeshComponent` and its `AnimPreviewInstance`, can crash the editor with `Cast of nullptr to AnimationAsset failed`. The preview belongs to the editor tab, which resets and replaces it when the tab refreshes, so a script that holds or edits it races the tab. No ue-mcp action touches these objects; the only route to them is `editor(execute_python)` or `editor(run_python_file)`.
+
+Close the asset editor before running such a script, or work on the asset itself instead of its preview: `asset(read_skeletal_mesh_vertices)`, the skin weight and cloth actions, and an actor placed in a level all read or pose the mesh without the preview.
 
 ## Asset Path Issues
 

@@ -10,8 +10,8 @@ import { createRequire } from "node:module";
 import { ShellTask, type OptionSpecs, type TaskConstructor, type TaskRegistry } from "@db-lyon/flowkit";
 import { BridgeTask } from "./bridge-task.js";
 import { editorOperationTask } from "./editor-op-task.js";
+import { WaitTask } from "./wait-task.js";
 import { AGENT_BUILTIN_TASKS } from "./agent-step.js";
-import { PLAYTEST_BUILTIN_TASKS, playtestFlow } from "./playtest/index.js";
 
 /** One built-in task class. */
 export interface BuiltinTask {
@@ -37,10 +37,18 @@ export const BUILTIN_TASKS: readonly BuiltinTask[] = [
       options_schema: { command: { type: "string", required: true }, cwd: { type: "string" }, timeout: { type: "number" } },
     },
   },
+  {
+    name: "wait",
+    task: WaitTask as unknown as TaskConstructor,
+    definition: {
+      group: "util",
+      description: "Pause for ms milliseconds, with no shell process behind it.",
+      options_schema: { ms: { type: "number", required: true } },
+    },
+  },
   { name: "editor.restart", task: editorOperationTask("restart") },
   { name: "editor.rebuild", task: editorOperationTask("rebuild") },
   ...AGENT_BUILTIN_TASKS,
-  ...PLAYTEST_BUILTIN_TASKS,
 ];
 
 export function registerBuiltinTasks(registry: TaskRegistry): void {
@@ -64,5 +72,5 @@ const FLOW_DATA = createRequire(import.meta.url)("./builtin-flows.json") as Reco
 
 /** Built-in flows that ship with ue-mcp. */
 export function builtinFlows(): Record<string, unknown> {
-  return { ...structuredClone(FLOW_DATA), ...playtestFlow() };
+  return structuredClone(FLOW_DATA);
 }

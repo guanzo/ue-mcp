@@ -48,6 +48,7 @@
 #include "Handlers/Widget/WidgetHandlers.h"
 #include "Handlers/Asset/AssetHandlers.h"
 #include "Handlers/Asset/AssetHandlers_Geometry.h"
+#include "Handlers/Asset/AssetHandlers_Cloth.h"
 #include "Handlers/Asset/AssetHandlers_BulkRead.h"
 #include "Handlers/Asset/AssetHandlers_MeshBoolean.h"
 #include "Handlers/Asset/AssetHandlers_MeshBuild.h"
@@ -58,6 +59,7 @@
 #include "Handlers/Blueprint/BlueprintHandlers.h"
 #include "Handlers/Blueprint/BlueprintHandlers_Collision.h"
 #include "Handlers/Chooser/ChooserHandlers.h"
+#include "Handlers/Dataflow/DataflowHandlers.h"
 #include "Handlers/Demo/DemoHandlers.h"
 #include "Handlers/Epic/EpicHandlers.h"
 #include "Handlers/Reflection/ReflectionHandlers.h"
@@ -228,6 +230,7 @@ bool FMCPHandlerSpecContractTest::RunTest(const FString& Parameters)
 	FAssetBulkReadHandlers::RegisterHandlers(Registry);
 	FAssetMeshBooleanHandlers::RegisterHandlers(Registry);
 	FAssetMeshBuildHandlers::RegisterHandlers(Registry);
+	FAssetClothHandlers::RegisterHandlers(Registry);
 	FSkeletalMeshHandlers::RegisterHandlers(Registry);
 	FLockHandlers::RegisterHandlers(Registry);
 	FDiffHandlers::RegisterHandlers(Registry);
@@ -235,6 +238,7 @@ bool FMCPHandlerSpecContractTest::RunTest(const FString& Parameters)
 	FBlueprintHandlers::RegisterHandlers(Registry);
 	FCollisionQueryHandlers::RegisterHandlers(Registry);
 	FChooserHandlers::RegisterHandlers(Registry);
+	FDataflowHandlers::RegisterHandlers(Registry);
 	FDemoHandlers::RegisterHandlers(Registry);
 	FEpicHandlers::RegisterHandlers(Registry);
 	FReflectionHandlers::RegisterHandlers(Registry);

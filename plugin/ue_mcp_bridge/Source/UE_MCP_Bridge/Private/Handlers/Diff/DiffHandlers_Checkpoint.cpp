@@ -2,6 +2,7 @@
 // package loaded with DiffUtils::LoadPackageForDiff, serialized as JSON, plus a
 // deterministic thumbnail of each version and the engine's diff window on request.
 #include "DiffHandlers.h"
+#include "CheckpointDiffCompare.h"
 #include "CheckpointDiffValue.h"
 #include "CheckpointThumbnail.h"
 #include "DiffHandlers_Revision.h"
@@ -76,6 +77,11 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "RenderingThread.h"
 #include "RHIUtilities.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#if __has_include("Engine/SkeletalMaterial.h")
+#include "Engine/SkeletalMaterial.h"
+#endif
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #if UE_MCP_HAS_DETAILS_DIFF
@@ -99,6 +105,20 @@
 #include "UObject/UObjectHash.h"
 #include "Widgets/SVirtualWindow.h"
 #include "Widgets/SWindow.h"
+
+namespace
+{
+	/** FThumbnailRenderingInfo::bUseClassDefaultObject where the engine has it; otherwise every Blueprint thumbnail renders from the Blueprint. */
+	inline bool MCPThumbnailUsesClassDefaultObject(const FThumbnailRenderingInfo& Info)
+	{
+#if UE_MCP_HAS_THUMBNAIL_CLASS_DEFAULT_OBJECT
+		return Info.bUseClassDefaultObject;
+#else
+		return false;
+#endif
+	}
+}
+
 
 namespace
 {
@@ -169,7 +189,9 @@ namespace
 		case EDiffType::NODE_COMMENT: return TEXT("NODE_COMMENT");
 		case EDiffType::NODE_PROPERTY: return TEXT("NODE_PROPERTY");
 		case EDiffType::INFO_MESSAGE: return TEXT("INFO_MESSAGE");
+#if UE_MCP_HAS_DIFF_CUSTOM_OBJECT
 		case EDiffType::CUSTOM_OBJECT: return TEXT("CUSTOM_OBJECT");
+#endif
 		default: return TEXT("UNKNOWN");
 		}
 	}
@@ -237,7 +259,7 @@ namespace
 	/** The property at the root of a soft path, on the struct that declares it. */
 	const FProperty* CkDiffRootProperty(const FSingleObjectDiffEntry& Entry, const UStruct* StructA, const void* A, const UStruct* StructB, const void* B)
 	{
-		const FPropertySoftPath Root = Entry.Identifier.GetRootProperty(1);
+		const FPropertySoftPath Root = MCPCkDiffRootSoftPath(Entry.Identifier);
 		const FResolvedProperty RA = A ? Root.Resolve(StructA, A) : FResolvedProperty();
 		if (RA.Property) return RA.Property;
 		const FResolvedProperty RB = B ? Root.Resolve(StructB, B) : FResolvedProperty();
@@ -255,6 +277,8 @@ namespace
 	/**
 	 * DiffUtils::CompareUnrelatedStructs, serialized: every FSingleObjectDiffEntry
 	 * with its path, type, the engine's message, and both values exported as text.
+	 * The comparison is MCPCkDiffCompareStructs, the engine's walk with a guard
+	 * against subobjects that point at each other, which overflowed the stack (#2186).
 	 * A difference under a property the details panel does not show (no CPF_Edit) is
 	 * listed too, marked hidden, and counted in OutHidden, so nothing that changed is
 	 * left out of what the caller is asked to decide on.
@@ -267,7 +291,7 @@ namespace
 	{
 		if (!StructA || !StructB || !A || !B) return;
 		TArray<FSingleObjectDiffEntry> Entries;
-		DiffUtils::CompareUnrelatedStructs(StructA, A, OuterA, StructB, B, OuterB, Entries);
+		MCPCkDiffCompareStructs(StructA, A, OuterA, StructB, B, OuterB, Entries);
 		for (const FSingleObjectDiffEntry& Entry : Entries)
 		{
 			const FProperty* Root = CkDiffRootProperty(Entry, StructA, A, StructB, B);
@@ -435,7 +459,8 @@ namespace
 			const UMaterialExpression* A = OldMat->MaterialExpression;
 			const UMaterialExpression* B = NewMat->MaterialExpression;
 			TArray<FSingleObjectDiffEntry> Entries;
-			DiffUtils::CompareUnrelatedObjects(A, B, Entries);
+			// DiffUtils::CompareUnrelatedObjects, with the cycle guard (#2186).
+			MCPCkDiffCompareStructs(A->GetClass(), A, A->GetPackage(), B->GetClass(), B, B->GetPackage(), Entries);
 			const bool bEditable = Entries.ContainsByPredicate([&](const FSingleObjectDiffEntry& E)
 			{
 				const FProperty* Root = CkDiffRootProperty(E, A->GetClass(), A, B->GetClass(), B);
@@ -447,8 +472,8 @@ namespace
 			R.Category = EDiffType::MODIFICATION;
 			R.Node1 = OldMat;
 			R.Node2 = NewMat;
-			R.Object1 = A;
-			R.Object2 = B;
+			R.Object1 = const_cast<UObject*>(static_cast<const UObject*>(A));
+			R.Object2 = const_cast<UObject*>(static_cast<const UObject*>(B));
 			R.DisplayString = FText::Format(NSLOCTEXT("UEMCPCheckpointDiff", "MaterialNodeChanged", "Changed Node '{0}'"), NewMat->GetNodeTitle(ENodeTitleType::ListView));
 			R.ToolTip = FText::Format(NSLOCTEXT("UEMCPCheckpointDiff", "MaterialNodeChangedTip", "Properties of '{0}' changed"), NewMat->GetNodeTitle(ENodeTitleType::ListView));
 			R.OwningObjectPath = NewGraph->GetPathName();
@@ -850,10 +875,42 @@ namespace
 		FString Error;
 	};
 
+	/**
+	 * Why a package must not be loaded as a diff copy, or empty when it may (#2170, #2179).
+	 * A dataflow Chaos Cloth or Outfit Asset loaded under /Temp/Diff carries a Dataflow
+	 * graph whose references lead back to the original asset, and the editor overflowed
+	 * its stack right after such a copy was made, three times. The class comes from the
+	 * asset registry, so nothing is loaded to decide.
+	 */
+	FString CkDiffUnloadableReason(const FPackagePath& OriginalPath)
+	{
+		const FName PackageName(*OriginalPath.GetPackageName());
+		if (PackageName.IsNone()) return FString();
+		TArray<FAssetData> Assets;
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetAssetsByPackageName(PackageName, Assets);
+		for (const FAssetData& Asset : Assets)
+		{
+			const FString ClassName = Asset.AssetClassPath.GetAssetName().ToString();
+			if (ClassName.StartsWith(TEXT("ChaosClothAsset")) || ClassName.StartsWith(TEXT("ChaosOutfitAsset")))
+			{
+				return FString::Printf(
+					TEXT("%s is a %s, and checkpoint diffs do not load copies of those: loading one under /Temp/Diff crashed the editor with a stack overflow. The checkpoint still holds and restores the file; read the live asset with asset(read_cloth_data) or asset(get_properties)."),
+					*PackageName.ToString(), *ClassName);
+			}
+		}
+		return FString();
+	}
+
 	/** The asset (or, for an actor package, nothing) and its package, loaded for diff. */
 	FCkDiffSide CkDiffLoad(const FString& File, const FPackagePath& OriginalPath)
 	{
 		FCkDiffSide Side;
+		const FString Unloadable = CkDiffUnloadableReason(OriginalPath);
+		if (!Unloadable.IsEmpty())
+		{
+			Side.Error = Unloadable;
+			return Side;
+		}
 		if (!IFileManager::Get().FileExists(*File))
 		{
 			Side.Error = FString::Printf(TEXT("the package could not be loaded for diff: %s does not exist"), *File);
@@ -995,11 +1052,15 @@ namespace
 		FThumbnailRenderingInfo* Info = (Asset && !bLevel) ? UThumbnailManager::Get().GetRenderingInfo(Asset) : nullptr;
 		if (Info && Info->Renderer)
 		{
+			// A material in a package loaded for diff (PKG_ForDiffing) skips caching its shaders on load, so the
+			// renderer drew the default material's grey sphere for it (ue-mcp-studio#179). An instance draws
+			// through its parent, which is the project's own compiled material, so it never showed this.
+			if (UMaterial* Material = Cast<UMaterial>(Asset)) Material->ForceRecompileForRendering();
 			FAssetCompilingManager::Get().FinishAllCompilation();
 			if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
 			FObjectThumbnail Thumb;
 			UBlueprint* Blueprint = Cast<UBlueprint>(Asset);
-			if (Blueprint && !Blueprint->bHasBeenRegenerated && !Info->bUseClassDefaultObject && Info->Renderer->IsA<UBlueprintThumbnailRenderer>())
+			if (Blueprint && !Blueprint->bHasBeenRegenerated && !MCPThumbnailUsesClassDefaultObject(*Info) && Info->Renderer->IsA<UBlueprintThumbnailRenderer>())
 			{
 				CkDiffRenderBlueprint(Blueprint, CkDiffThumbnailSize, Thumb);
 			}
@@ -1492,7 +1553,9 @@ namespace
 				continue;
 			}
 			// A custom object result is a heading; the property results that name the same objects are its differences.
+#if UE_MCP_HAS_DIFF_CUSTOM_OBJECT
 			if (R.Diff == EDiffType::CUSTOM_OBJECT) continue;
+#endif
 			if (!R.IsRealDifference() || !Sink.Take()) continue;
 			TSharedPtr<FJsonObject> Rec = MakeShared<FJsonObject>();
 			Rec->SetStringField(TEXT("diffType"), CkDiffTypeName(R.Diff));

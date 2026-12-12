@@ -1,3 +1,7 @@
+---
+description: "What ue-mcp plugins are, how they load, the shapes they take, and what belongs in core rather than a plugin."
+---
+
 # Plugins
 
 A ue-mcp plugin is an npm package that extends the server. It can:
@@ -53,7 +57,7 @@ A plugin can combine them.
 
 ## What belongs in core and what belongs in a plugin
 
-Core is a provider-neutral bridge to engine modules and to the Epic plugins that ship with the engine, reached through public or reflected APIs. Core holds no third-party credentials and calls no third-party service itself.
+Core is a provider-neutral bridge to engine modules and to the Epic plugins that ship with the engine, reached through public or reflected APIs. Core holds no third-party credentials and calls no third-party service itself. When a plugin declares [secrets](plugins-authoring.md#secrets), core stores their values per user for the plugin and never uses them itself.
 
 The exception is first-party infrastructure the server needs: the plugin registry client, feedback routing, the daemon extension host, and registry login.
 

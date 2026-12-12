@@ -1,5 +1,5 @@
 {
-  "handlerCount": 1416,
+  "handlerCount": 1482,
   "handlers": {
     "acquire_lock": {
       "category": "lock",
@@ -126,6 +126,30 @@
           "type": "string",
           "required": true,
           "description": "Actor tag"
+        }
+      ]
+    },
+    "add_anim_layer": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Animation Layer Interface, or an Anim Blueprint that declares its own layers"
+        },
+        {
+          "name": "layerName",
+          "type": "string",
+          "required": true,
+          "description": "Name of the new layer"
+        },
+        {
+          "name": "inputPoses",
+          "type": "array",
+          "required": false,
+          "description": "Input pose names to add to the layer, in order",
+          "items": "string"
         }
       ]
     },
@@ -502,6 +526,58 @@
           "type": "string",
           "required": false,
           "description": "When the label or name is taken: skip (default) | error"
+        }
+      ]
+    },
+    "add_control_rig_node": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Control Rig Blueprint asset path",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "RigVM graph to add to (default the main rig graph)"
+        },
+        {
+          "name": "unitStruct",
+          "type": "string",
+          "required": true,
+          "description": "RigVM unit struct, by path (/Script/ControlRig.RigUnit_SetBoneTransform) or name"
+        },
+        {
+          "name": "nodeName",
+          "type": "string",
+          "required": false,
+          "description": "Name for the new node (default the rig picks one)"
+        },
+        {
+          "name": "position",
+          "type": "object",
+          "required": false,
+          "description": "Graph position {x, y}",
+          "fields": [
+            {
+              "name": "x",
+              "type": "number",
+              "required": false,
+              "description": "Horizontal axis value"
+            },
+            {
+              "name": "y",
+              "type": "number",
+              "required": false,
+              "description": "Vertical axis value"
+            }
+          ]
         }
       ]
     },
@@ -1385,6 +1461,29 @@
         }
       ]
     },
+    "add_layer_input_pose": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Animation Layer Interface or Anim Blueprint"
+        },
+        {
+          "name": "layerName",
+          "type": "string",
+          "required": true,
+          "description": "Layer to add the input pose to"
+        },
+        {
+          "name": "poseName",
+          "type": "string",
+          "required": true,
+          "description": "Name of the input pose"
+        }
+      ]
+    },
     "add_local_variable": {
       "category": "blueprint",
       "params": [
@@ -1916,6 +2015,44 @@
         }
       ]
     },
+    "add_niagara_user_parameter": {
+      "category": "niagara",
+      "params": [
+        {
+          "name": "systemPath",
+          "type": "string",
+          "required": true,
+          "description": "NiagaraSystem asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Parameter name, with or without the User. prefix"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": false,
+          "description": "float (default) | int | bool | vector2 | vector | position | vector4 | color"
+        },
+        {
+          "name": "defaultValue",
+          "type": "any",
+          "required": false,
+          "description": "A number, a bool, [x,y,z(,w)], {x,y,z(,w)} or {r,g,b(,a)}; default zero (alpha 1)"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the system (default true)"
+        }
+      ]
+    },
     "add_node": {
       "category": "blueprint",
       "params": [
@@ -2082,6 +2219,265 @@
           "required": false,
           "description": "Sense names (Sight, Hearing, Damage, Touch, Team, Prediction), AISenseConfig_* names or class paths",
           "items": "string"
+        }
+      ]
+    },
+    "add_physics_asset_body": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to edit",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "boneName",
+          "type": "string",
+          "required": true,
+          "description": "Bone to give a body; it must not have one"
+        },
+        {
+          "name": "sphyls",
+          "type": "array",
+          "required": false,
+          "description": "Capsules in bone space; omit every shape list to fit a capsule to the skin",
+          "items": "object",
+          "fields": [
+            {
+              "name": "center",
+              "type": "vec3",
+              "required": false,
+              "description": "Centre in bone space, default zero"
+            },
+            {
+              "name": "rotation",
+              "type": "rotator",
+              "required": false,
+              "description": "Rotation in bone space, default zero (the capsule axis is Z)"
+            },
+            {
+              "name": "radius",
+              "type": "number",
+              "required": true,
+              "description": "Radius, greater than 0",
+              "minimum": 0
+            },
+            {
+              "name": "length",
+              "type": "number",
+              "required": true,
+              "description": "Cylinder length, 0 or more",
+              "minimum": 0
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": false,
+              "description": "Shape name, default none"
+            },
+            {
+              "name": "collisionEnabled",
+              "type": "string",
+              "required": false,
+              "description": "Per-shape collision, default QueryAndPhysics",
+              "enum": [
+                "NoCollision",
+                "QueryOnly",
+                "PhysicsOnly",
+                "QueryAndPhysics",
+                "ProbeOnly",
+                "QueryAndProbe"
+              ]
+            },
+            {
+              "name": "contributeToMass",
+              "type": "boolean",
+              "required": false,
+              "description": "Whether the shape counts toward the body's mass, default true"
+            },
+            {
+              "name": "restOffset",
+              "type": "number",
+              "required": false,
+              "description": "Contact rest offset, default 0"
+            }
+          ]
+        },
+        {
+          "name": "spheres",
+          "type": "array",
+          "required": false,
+          "description": "Spheres in bone space",
+          "items": "object",
+          "fields": [
+            {
+              "name": "center",
+              "type": "vec3",
+              "required": false,
+              "description": "Centre in bone space, default zero"
+            },
+            {
+              "name": "radius",
+              "type": "number",
+              "required": true,
+              "description": "Radius, greater than 0",
+              "minimum": 0
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": false,
+              "description": "Shape name, default none"
+            },
+            {
+              "name": "collisionEnabled",
+              "type": "string",
+              "required": false,
+              "description": "Per-shape collision, default QueryAndPhysics",
+              "enum": [
+                "NoCollision",
+                "QueryOnly",
+                "PhysicsOnly",
+                "QueryAndPhysics",
+                "ProbeOnly",
+                "QueryAndProbe"
+              ]
+            },
+            {
+              "name": "contributeToMass",
+              "type": "boolean",
+              "required": false,
+              "description": "Whether the shape counts toward the body's mass, default true"
+            },
+            {
+              "name": "restOffset",
+              "type": "number",
+              "required": false,
+              "description": "Contact rest offset, default 0"
+            }
+          ]
+        },
+        {
+          "name": "boxes",
+          "type": "array",
+          "required": false,
+          "description": "Boxes in bone space; x, y and z are full extents",
+          "items": "object",
+          "fields": [
+            {
+              "name": "center",
+              "type": "vec3",
+              "required": false,
+              "description": "Centre in bone space, default zero"
+            },
+            {
+              "name": "rotation",
+              "type": "rotator",
+              "required": false,
+              "description": "Rotation in bone space, default zero"
+            },
+            {
+              "name": "x",
+              "type": "number",
+              "required": true,
+              "description": "Full extent along X, greater than 0",
+              "minimum": 0
+            },
+            {
+              "name": "y",
+              "type": "number",
+              "required": true,
+              "description": "Full extent along Y, greater than 0",
+              "minimum": 0
+            },
+            {
+              "name": "z",
+              "type": "number",
+              "required": true,
+              "description": "Full extent along Z, greater than 0",
+              "minimum": 0
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "required": false,
+              "description": "Shape name, default none"
+            },
+            {
+              "name": "collisionEnabled",
+              "type": "string",
+              "required": false,
+              "description": "Per-shape collision, default QueryAndPhysics",
+              "enum": [
+                "NoCollision",
+                "QueryOnly",
+                "PhysicsOnly",
+                "QueryAndPhysics",
+                "ProbeOnly",
+                "QueryAndProbe"
+              ]
+            },
+            {
+              "name": "contributeToMass",
+              "type": "boolean",
+              "required": false,
+              "description": "Whether the shape counts toward the body's mass, default true"
+            },
+            {
+              "name": "restOffset",
+              "type": "number",
+              "required": false,
+              "description": "Contact rest offset, default 0"
+            }
+          ]
+        },
+        {
+          "name": "fitMinWeight",
+          "type": "number",
+          "required": false,
+          "description": "When fitting, use vertices weighing at least this much on the bone, above 0 and at most 1 (default 0.25)"
+        },
+        {
+          "name": "parentBoneName",
+          "type": "string",
+          "required": false,
+          "description": "Body to constrain the new one to (default the nearest ancestor with a body)"
+        },
+        {
+          "name": "createConstraint",
+          "type": "boolean",
+          "required": false,
+          "description": "Join the new body to its parent body with a limited constraint (default true)"
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh whose skin to measure against (default the SkeletalMesh passed, else the asset's preview mesh)"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD of the mesh to read vertices from (default 0)"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Report the body and constraint that would be added without changing anything",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the asset after the edit (default true)",
+          "default": true
         }
       ]
     },
@@ -4209,6 +4605,44 @@
         }
       ]
     },
+    "analyze_mesh_topology": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "StaticMesh"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)",
+          "minimum": 0
+        },
+        {
+          "name": "keepMaterialSlots",
+          "type": "array",
+          "required": false,
+          "description": "Only triangles of these material slots",
+          "items": "integer"
+        },
+        {
+          "name": "excludeMaterialSlots",
+          "type": "array",
+          "required": false,
+          "description": "Leave out triangles of these material slots",
+          "items": "integer"
+        },
+        {
+          "name": "weldTolerance",
+          "type": "number",
+          "required": false,
+          "description": "Weld vertices closer than this (cm) before counting edges (default exact position)"
+        }
+      ]
+    },
     "append_asset_array_elements": {
       "category": "asset",
       "params": [
@@ -5607,6 +6041,74 @@
         }
       ]
     },
+    "asset_size_map": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPaths",
+          "type": "array",
+          "required": false,
+          "description": "Root packages or object paths to measure",
+          "items": "string"
+        },
+        {
+          "name": "directory",
+          "type": "string",
+          "required": false,
+          "description": "Measure every asset in this folder as its own root instead"
+        },
+        {
+          "name": "recursive",
+          "type": "boolean",
+          "required": false,
+          "description": "With directory, include subfolders (default true)"
+        },
+        {
+          "name": "includeSoft",
+          "type": "boolean",
+          "required": false,
+          "description": "Follow soft references too (default false, as the Size Map does)"
+        },
+        {
+          "name": "topN",
+          "type": "integer",
+          "required": false,
+          "description": "Heaviest packages and direct dependencies listed per root (default 20, at most 500)"
+        },
+        {
+          "name": "pathsTo",
+          "type": "array",
+          "required": false,
+          "description": "Packages to explain: the shortest dependency chain from each root to each, or null when it is not in the closure",
+          "items": "string"
+        },
+        {
+          "name": "directBreakdown",
+          "type": "boolean",
+          "required": false,
+          "description": "List each direct dependency with the size of its own closure (default true)"
+        },
+        {
+          "name": "maxPackages",
+          "type": "integer",
+          "required": false,
+          "description": "Stop a closure past this many packages (default 50000)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "assetPaths"
+            ],
+            [
+              "directory"
+            ]
+          ]
+        }
+      ]
+    },
     "assign_rvt_to_landscape": {
       "category": "material",
       "params": [
@@ -5765,6 +6267,19 @@
           "type": "rotator",
           "required": false,
           "description": "Relative rotation set after the attach, in the parent component or socket frame"
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "World scope: editor (default) | pie"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "Which PIE world when world is pie: 0 = server or primary, 1..N = clients",
+          "minimum": 0
         }
       ]
     },
@@ -5995,6 +6510,56 @@
           "aliases": [
             "path"
           ]
+        }
+      ]
+    },
+    "audit_instance_ground_contact": {
+      "category": "level",
+      "params": [
+        {
+          "name": "meshContains",
+          "type": "string",
+          "required": false,
+          "description": "Only instanced meshes whose path contains this"
+        },
+        {
+          "name": "samplesPerMesh",
+          "type": "integer",
+          "required": false,
+          "description": "Instances sampled per mesh, spread evenly (default 200)",
+          "minimum": 1
+        },
+        {
+          "name": "landscapeOnly",
+          "type": "boolean",
+          "required": false,
+          "description": "Ground is a landscape only (default true); false takes the first hit that is not an instanced mesh"
+        },
+        {
+          "name": "traceHeight",
+          "type": "number",
+          "required": false,
+          "description": "Trace from this far above to this far below each pivot, in cm (default 100000)"
+        },
+        {
+          "name": "worstCount",
+          "type": "integer",
+          "required": false,
+          "description": "Deepest instances listed per mesh (default 3)",
+          "minimum": 0
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "World scope: editor (default) | pie"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "Which PIE world when world is pie: 0 = server or primary, 1..N = clients",
+          "minimum": 0
         }
       ]
     },
@@ -7095,6 +7660,36 @@
         }
       ]
     },
+    "batch_set_transforms": {
+      "category": "level",
+      "params": [
+        {
+          "name": "items",
+          "type": "array",
+          "required": true,
+          "description": "[{actorLabel | actorPath, expectRotation?, expectLocation?, rotation?, location?, offset?, pivot: origin | boundsCenter}]",
+          "items": "object"
+        },
+        {
+          "name": "toleranceDeg",
+          "type": "number",
+          "required": false,
+          "description": "How far the live rotation may be from expectRotation, in degrees (default 1)"
+        },
+        {
+          "name": "toleranceCm",
+          "type": "number",
+          "required": false,
+          "description": "How far the live location may be from expectLocation, in cm (default 1)"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Check the guards and report the new transforms without moving anything (default false)"
+        }
+      ]
+    },
     "batch_translate": {
       "category": "level",
       "params": [
@@ -7429,6 +8024,166 @@
       "category": "editor",
       "params": [],
       "contractExempt": "builds geometry, lighting, paths and HLODs"
+    },
+    "build_behavior_tree": {
+      "category": "gameplay",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "BehaviorTree asset path; created when missing",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "blackboard",
+          "type": "object",
+          "required": false,
+          "description": "{path, keys: [{name, type?, baseClass?, enumType?}]}: the blackboard is created when missing, keys it lacks are added, and the tree is bound to it"
+        },
+        {
+          "name": "tree",
+          "type": "object",
+          "required": true,
+          "description": "The root composite: {class, name?, decorators?: [{class, name?, keys?, properties?}], services?: [...], properties?, keys?: {selector property: key name}, children?: [nodes of the same shape]}"
+        },
+        {
+          "name": "onConflict",
+          "type": "string",
+          "required": false,
+          "description": "replace (default): remove what is under the root first | fail: refuse a tree that already has nodes"
+        }
+      ]
+    },
+    "build_garment_proxy_section": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "garmentSection",
+          "type": "integer",
+          "required": true,
+          "description": "Render section of the garment"
+        },
+        {
+          "name": "maxGapCm",
+          "type": "number",
+          "required": false,
+          "description": "Farthest apart two layers can be and still count as one double wall, in cm, above 0 and at most 50 (default 2)"
+        },
+        {
+          "name": "minOpposition",
+          "type": "number",
+          "required": false,
+          "description": "How opposed the two layers' normals must be, 0 to 1, as minus their dot product (default 0.5)"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)"
+        },
+        {
+          "name": "targetEdgeLengthCm",
+          "type": "number",
+          "required": false,
+          "description": "Edge length the sheet is remeshed to, 0.1 to 100 cm (default the garment's longest side / 40, clamped to 0.5 to 8)"
+        },
+        {
+          "name": "maxHolePerimeterCm",
+          "type": "number",
+          "required": false,
+          "description": "Holes with a shorter perimeter are filled; longer ones are openings (neck, arms, hem) and are kept (default 8 x targetEdgeLengthCm)"
+        },
+        {
+          "name": "boundarySmoothingIterations",
+          "type": "integer",
+          "required": false,
+          "description": "Smoothing passes over each opening's outline, 0 to 50 (default 3)"
+        },
+        {
+          "name": "inwardOffsetCm",
+          "type": "number",
+          "required": false,
+          "description": "How far inside the garment's outer surface the sheet sits, 0 to 10 cm (default 0.1)"
+        },
+        {
+          "name": "bodySections",
+          "type": "array",
+          "required": false,
+          "description": "Render sections of the body; when given, sheet vertices inside them count against maxPenetratingVertices",
+          "items": "integer"
+        },
+        {
+          "name": "maxDoubleWalledShare",
+          "type": "number",
+          "required": false,
+          "description": "Refuse when more of the sheet than this is still double-walled, 0 to 1 (default 0)"
+        },
+        {
+          "name": "minCoverage",
+          "type": "number",
+          "required": false,
+          "description": "Refuse when the sheet covers less of the garment's surface than this, 0 to 1 (default 0.95)"
+        },
+        {
+          "name": "minTriangleAngleDegrees",
+          "type": "number",
+          "required": false,
+          "description": "Refuse when any sheet triangle has a smaller angle, 0 to 60 (default 10)"
+        },
+        {
+          "name": "maxEdgeLengthSpread",
+          "type": "number",
+          "required": false,
+          "description": "Refuse when the edge lengths' standard deviation over their mean is above this (default 0.45)"
+        },
+        {
+          "name": "maxBoundaryDeviationCm",
+          "type": "number",
+          "required": false,
+          "description": "Refuse when the sheet's outline strays farther than this from the garment's (default 1.5 x targetEdgeLengthCm)"
+        },
+        {
+          "name": "maxSelfIntersections",
+          "type": "integer",
+          "required": false,
+          "description": "Refuse when more pairs of sheet triangles cross than this (default 0)"
+        },
+        {
+          "name": "maxPenetratingVertices",
+          "type": "integer",
+          "required": false,
+          "description": "With bodySections, refuse when more sheet vertices than this are inside the body (default 0)"
+        },
+        {
+          "name": "materialSlotName",
+          "type": "string",
+          "required": false,
+          "description": "Material slot of the new section (default <garment slot>_Proxy); must not exist yet"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Build and validate the sheet and return its quality report without writing",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh after the rebuild (default true)",
+          "default": true
+        }
+      ]
     },
     "build_geometry": {
       "category": "editor",
@@ -8827,6 +9582,51 @@
         }
       ]
     },
+    "capture_physics_asset_bodies": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to draw",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh whose skin to measure against (default the SkeletalMesh passed, else the asset's preview mesh)"
+        },
+        {
+          "name": "outputPath",
+          "type": "string",
+          "required": true,
+          "description": "PNG to write: absolute, or relative to Saved/; .png is appended when missing"
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "required": false,
+          "description": "Image width in pixels, 64 to 4096 (default 1024)"
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "required": false,
+          "description": "Image height in pixels, 64 to 4096 (default 1024)"
+        },
+        {
+          "name": "viewDirection",
+          "type": "vec3",
+          "required": false,
+          "description": "Direction from the mesh toward the camera (default 0,1,0.25, the front of a character facing +Y)"
+        }
+      ],
+      "contractExempt": "renders an offscreen preview world and writes an image file"
+    },
     "capture_scene_png": {
       "category": "editor",
       "params": [
@@ -8902,6 +9702,12 @@
           ]
         },
         {
+          "name": "bakeSkyLight",
+          "type": "boolean",
+          "required": false,
+          "description": "Bake Real Time Capture sky lights statically for this capture and restore them after. Default: only when no editor window is drawing (minimized), since only a main view refreshes them"
+        },
+        {
           "name": "focusActorLabel",
           "type": "string",
           "required": false,
@@ -8929,7 +9735,7 @@
           "name": "world",
           "type": "string",
           "required": false,
-          "description": "World scope: editor (default) | pie"
+          "description": "World scope: editor | pie (default pie while PIE runs, else editor)"
         },
         {
           "name": "pieInstance",
@@ -8972,7 +9778,7 @@
           "name": "filename",
           "type": "string",
           "required": true,
-          "description": "Image path to write; .png is appended without an image extension",
+          "description": "Image path to write: absolute, or relative to the project folder (Saved/Renders/shot.png). A bare file name with no folder lands in Saved/Screenshots. .png is appended without an image extension",
           "aliases": [
             "outputPath"
           ]
@@ -9042,6 +9848,50 @@
           "required": false,
           "description": "PIE world instance (0 = server/primary); omit for the primary world",
           "minimum": 0
+        }
+      ]
+    },
+    "check_physics_asset_fit": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to check",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh whose skin to measure against (default the SkeletalMesh passed, else the asset's preview mesh)"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD of the mesh to read vertices from (default 0)"
+        },
+        {
+          "name": "garmentSection",
+          "type": "integer",
+          "required": false,
+          "description": "Render section of a garment; the bones carrying its weight are checked for bodies"
+        },
+        {
+          "name": "toleranceCm",
+          "type": "number",
+          "required": false,
+          "description": "Gap or overflow beyond which a body is flagged, in cm, above 0 (default 2)"
+        },
+        {
+          "name": "minVertexCount",
+          "type": "integer",
+          "required": false,
+          "description": "Bones dominating fewer vertices than this are not listed as missing a body (default 8)"
         }
       ]
     },
@@ -9285,6 +10135,42 @@
           "type": "string",
           "required": false,
           "description": "Stored copy of the later version; omitted means the file as it is now"
+        }
+      ]
+    },
+    "checkpoint_export_nodes_t3d": {
+      "category": "diff",
+      "params": [
+        {
+          "name": "originalFile",
+          "type": "string",
+          "required": true,
+          "description": "The package's file on disk, under a mounted content folder"
+        },
+        {
+          "name": "fromFile",
+          "type": "string",
+          "required": true,
+          "description": "Stored copy of the earlier version"
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "Graph name or the selector list_graphs reports (default EventGraph)"
+        },
+        {
+          "name": "nodeIds",
+          "type": "array",
+          "required": false,
+          "description": "Node GUIDs or names to export (omit for the whole graph)",
+          "items": "string"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": false,
+          "description": "What an error calls the earlier version, such as checkpoint 1a2b3c4d5e"
         }
       ]
     },
@@ -11004,6 +11890,35 @@
         }
       ]
     },
+    "compare_rigs": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "a",
+          "type": "string",
+          "required": true,
+          "description": "First rig: a SkeletalMesh or Skeleton asset path, or a .glb, .gltf or .fbx file, read without leaving assets behind; usually the project skeleton"
+        },
+        {
+          "name": "b",
+          "type": "string",
+          "required": true,
+          "description": "Second rig, in the same forms; it is turned, scaled and placed onto a before bones are compared"
+        },
+        {
+          "name": "angleToleranceDegrees",
+          "type": "number",
+          "required": false,
+          "description": "Largest bone frame difference that still counts as the same frame, 0 to 180 (default 5)"
+        },
+        {
+          "name": "distanceToleranceCm",
+          "type": "number",
+          "required": false,
+          "description": "Largest joint distance after matching height and facing that still counts as the same proportions (default 2)"
+        }
+      ]
+    },
     "compare_textures": {
       "category": "asset",
       "params": [
@@ -12345,6 +13260,100 @@
         }
       ]
     },
+    "convert_lights": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabels",
+          "type": "array",
+          "required": false,
+          "description": "Source lights by exact label",
+          "items": "string"
+        },
+        {
+          "name": "labelPrefix",
+          "type": "string",
+          "required": false,
+          "description": "Source lights whose label starts with this"
+        },
+        {
+          "name": "folderPath",
+          "type": "string",
+          "required": false,
+          "description": "Source lights in this World Outliner folder"
+        },
+        {
+          "name": "toType",
+          "type": "string",
+          "required": false,
+          "description": "spot (default) | point | rect"
+        },
+        {
+          "name": "rotation",
+          "type": "rotator",
+          "required": false,
+          "description": "Rotation of each new light (default pitch -90, pointing down; a point target keeps the source's)"
+        },
+        {
+          "name": "innerConeAngle",
+          "type": "number",
+          "required": false,
+          "description": "Spot inner cone angle in degrees"
+        },
+        {
+          "name": "outerConeAngle",
+          "type": "number",
+          "required": false,
+          "description": "Spot outer cone angle in degrees"
+        },
+        {
+          "name": "castShadows",
+          "type": "boolean",
+          "required": false,
+          "description": "Override cast shadows (default: copied from the source)"
+        },
+        {
+          "name": "mobility",
+          "type": "string",
+          "required": false,
+          "description": "Override mobility: Movable | Stationary | Static (default: copied)"
+        },
+        {
+          "name": "hideSource",
+          "type": "boolean",
+          "required": false,
+          "description": "Hide each source light instead of leaving it lit (default true); sources are never deleted"
+        },
+        {
+          "name": "labelSuffix",
+          "type": "string",
+          "required": false,
+          "description": "New label = source label + this (default _Spot, _Point or _Rect)"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "List what would be converted without changing anything (default false)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "atLeastOne",
+          "branches": [
+            [
+              "actorLabels"
+            ],
+            [
+              "labelPrefix"
+            ],
+            [
+              "folderPath"
+            ]
+          ]
+        }
+      ]
+    },
     "cook_content": {
       "category": "editor",
       "params": [
@@ -12430,6 +13439,29 @@
           "type": "string",
           "required": true,
           "description": "USkeleton the composite targets"
+        },
+        {
+          "name": "packagePath",
+          "type": "string",
+          "required": false,
+          "description": "Destination folder (default /Game/Animations)"
+        },
+        {
+          "name": "onConflict",
+          "type": "string",
+          "required": false,
+          "description": "skip (default) returns an existing asset untouched, error refuses"
+        }
+      ]
+    },
+    "create_anim_layer_interface": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Animation Layer Interface asset name"
         },
         {
           "name": "packagePath",
@@ -12912,6 +13944,61 @@
         }
       ],
       "contractExempt": "Creates and saves an interface at the contract path; nothing it reads fails first"
+    },
+    "create_clothing_from_section": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": true,
+          "description": "Mesh LOD holding the section"
+        },
+        {
+          "name": "sectionIndex",
+          "type": "integer",
+          "required": true,
+          "description": "Render section whose geometry becomes the simulation mesh"
+        },
+        {
+          "name": "clothingAsset",
+          "type": "string",
+          "required": false,
+          "description": "Name of the new clothing asset (default <Mesh>_Cloth_L<lod>_S<section>); an existing one of that name is returned unchanged"
+        },
+        {
+          "name": "physicsAssetPath",
+          "type": "string",
+          "required": false,
+          "description": "PhysicsAsset whose spheres and capsules become the cloth's collision",
+          "aliases": [
+            "physicsAsset"
+          ]
+        },
+        {
+          "name": "removeFromMesh",
+          "type": "boolean",
+          "required": false,
+          "description": "The editor's Remove from Mesh: disable the source section so it stops rendering, for a proxy section that drives another one (default false)",
+          "default": false
+        },
+        {
+          "name": "bind",
+          "type": "boolean",
+          "required": false,
+          "description": "Bind the new asset to the same section through the verified bind (default false)",
+          "default": false
+        }
+      ]
     },
     "create_concurrency": {
       "category": "audio",
@@ -14279,9 +15366,15 @@
         },
         {
           "name": "emissive",
-          "type": "number",
+          "type": "any",
           "required": false,
-          "description": "Emissive strength"
+          "description": "Emission: a colour {r,g,b} or [r,g,b] (HDR values above 1 allowed), or a number. A number alone is white emission of that strength; with emissiveColor it scales that colour"
+        },
+        {
+          "name": "emissiveColor",
+          "type": "color",
+          "required": false,
+          "description": "Emission colour {r,g,b}, scaled by a numeric emissive (default strength 1)"
         },
         {
           "name": "usages",
@@ -15688,6 +16781,36 @@
       "params": [],
       "contractExempt": "Takes no parameters and spawns the minimap actor when the world has none"
     },
+    "dataflow_evaluate_terminal": {
+      "category": "dataflow",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "The asset the graph generates, such as a Geometry Collection"
+        },
+        {
+          "name": "dataflowPath",
+          "type": "string",
+          "required": false,
+          "description": "Dataflow graph to run, an asset or an embedded object path; default the graph the asset has assigned"
+        },
+        {
+          "name": "terminalName",
+          "type": "string",
+          "required": false,
+          "description": "Terminal node to evaluate; default the asset's own terminal, else every terminal"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the asset when the evaluation changed it (default true)",
+          "default": true
+        }
+      ]
+    },
     "datasmith_import": {
       "category": "datasmith",
       "params": [
@@ -15823,6 +16946,13 @@
           "type": "string",
           "required": false,
           "description": "Full actor object path, the unambiguous selector; wins over actorLabel"
+        },
+        {
+          "name": "actorPaths",
+          "type": "array",
+          "required": false,
+          "description": "Several exact actor paths to delete in one call, such as the rollback of place_actors_batch",
+          "items": "string"
         }
       ]
     },
@@ -16412,6 +17542,180 @@
         }
       ]
     },
+    "derive_static_meshes": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "items",
+          "type": "array",
+          "required": true,
+          "description": "[{sourcePath, destinationPath}], 1 to 500; the destination must not exist",
+          "items": "object"
+        },
+        {
+          "name": "keepMaterialSlots",
+          "type": "array",
+          "required": false,
+          "description": "Keep only the triangles of these material slots in LOD 0 (default keep all)",
+          "items": "integer"
+        },
+        {
+          "name": "recomputeNormals",
+          "type": "boolean",
+          "required": false,
+          "description": "LOD 0 build setting; omitted keeps the source's"
+        },
+        {
+          "name": "recomputeTangents",
+          "type": "boolean",
+          "required": false,
+          "description": "LOD 0 build setting; omitted keeps the source's"
+        },
+        {
+          "name": "removeDegenerates",
+          "type": "boolean",
+          "required": false,
+          "description": "LOD 0 build setting; omitted keeps the source's"
+        },
+        {
+          "name": "allowCPUAccess",
+          "type": "boolean",
+          "required": false,
+          "description": "bAllowCPUAccess on the new mesh; omitted keeps the source's"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save each new mesh (default true)"
+        }
+      ]
+    },
+    "describe_actors": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabels",
+          "type": "array",
+          "required": false,
+          "description": "Exact actor editor labels",
+          "items": "string"
+        },
+        {
+          "name": "labelPrefix",
+          "type": "string",
+          "required": false,
+          "description": "Case-sensitive prefix over the actor's editor label"
+        },
+        {
+          "name": "labelContains",
+          "type": "string",
+          "required": false,
+          "description": "Case-insensitive substring over the actor's editor label"
+        },
+        {
+          "name": "tag",
+          "type": "string",
+          "required": false,
+          "description": "Actor must carry this tag"
+        },
+        {
+          "name": "classFilter",
+          "type": "string",
+          "required": false,
+          "description": "Actor class, resolved as a class or matched as a substring"
+        },
+        {
+          "name": "folderPath",
+          "type": "string",
+          "required": false,
+          "description": "World Outliner folder, matched exactly"
+        },
+        {
+          "name": "folderPathPrefix",
+          "type": "string",
+          "required": false,
+          "description": "World Outliner folder, matched with every folder nested under it"
+        },
+        {
+          "name": "matchSubclasses",
+          "type": "boolean",
+          "required": false,
+          "description": "Match subclasses of the class filter (default true)"
+        },
+        {
+          "name": "includeBounds",
+          "type": "boolean",
+          "required": false,
+          "description": "Include each actor's world bounds (default true)"
+        },
+        {
+          "name": "includeMaterials",
+          "type": "boolean",
+          "required": false,
+          "description": "Include the material in every slot of every mesh component (default true)"
+        },
+        {
+          "name": "includeLights",
+          "type": "boolean",
+          "required": false,
+          "description": "Include the parameters of every light component (default true)"
+        },
+        {
+          "name": "startIndex",
+          "type": "integer",
+          "required": false,
+          "description": "First row; rows are sorted by label so the index is stable across calls"
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Rows returned (default 200, max 2000)"
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "World scope: editor (default) | pie"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "Which PIE world when world is pie: 0 = server or primary, 1..N = clients",
+          "minimum": 0
+        }
+      ],
+      "choices": [
+        {
+          "mode": "atLeastOne",
+          "branches": [
+            [
+              "actorLabels"
+            ],
+            [
+              "labelPrefix"
+            ],
+            [
+              "labelContains"
+            ],
+            [
+              "tag"
+            ],
+            [
+              "classFilter"
+            ],
+            [
+              "folderPath"
+            ],
+            [
+              "folderPathPrefix"
+            ]
+          ]
+        }
+      ]
+    },
     "describe_object": {
       "category": "editor",
       "params": [
@@ -16848,6 +18152,163 @@
           "required": false,
           "description": "Write the edited package to disk (default true). false leaves it dirty in memory and writes nothing; editor(save_dirty) saves it later",
           "default": true
+        }
+      ]
+    },
+    "dump_bone_poses": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPaths",
+          "type": "array",
+          "required": true,
+          "description": "AnimSequences to dump (1 to 2000)",
+          "items": "string"
+        },
+        {
+          "name": "bones",
+          "type": "array",
+          "required": false,
+          "description": "Bones to write (default every bone of each clip's skeleton)"
+        },
+        {
+          "name": "frames",
+          "type": "array",
+          "required": false,
+          "description": "Frame indices to sample (default every sampled key)",
+          "items": "number"
+        },
+        {
+          "name": "space",
+          "type": "string",
+          "required": false,
+          "description": "local (parent-relative, default) | component"
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh to retarget the poses onto (default the skeleton's reference pose)"
+        },
+        {
+          "name": "outputPath",
+          "type": "string",
+          "required": true,
+          "description": "File to write, absolute or project-relative; for float32 a .json manifest is written beside it"
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "required": false,
+          "description": "json (default) | float32",
+          "enum": [
+            "json",
+            "float32"
+          ]
+        }
+      ]
+    },
+    "dump_sequence_keys": {
+      "category": "editor",
+      "params": [
+        {
+          "name": "paths",
+          "type": "array",
+          "required": true,
+          "description": "Level Sequences to dump (1 to 2000)",
+          "items": "string"
+        },
+        {
+          "name": "outputPath",
+          "type": "string",
+          "required": true,
+          "description": "JSON file to write, absolute or project-relative"
+        }
+      ]
+    },
+    "dump_tool_menus": {
+      "category": "editor",
+      "params": [
+        {
+          "name": "menuPath",
+          "type": "string",
+          "required": false,
+          "description": "One menu, with every section and entry (e.g. ContentBrowser.ToolBar, LevelEditor.MainMenu.Window)"
+        },
+        {
+          "name": "namePattern",
+          "type": "string",
+          "required": false,
+          "description": "Filter the registered menu names by wildcard or substring"
+        },
+        {
+          "name": "includeEntries",
+          "type": "boolean",
+          "required": false,
+          "description": "Also list sections and entries for every matched menu (default false)"
+        },
+        {
+          "name": "limit",
+          "type": "number",
+          "required": false,
+          "description": "Most menus to return (default 200)"
+        }
+      ]
+    },
+    "duplicate_actors": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabels",
+          "type": "array",
+          "required": false,
+          "description": "Labels of the actors to copy",
+          "items": "string"
+        },
+        {
+          "name": "actorPaths",
+          "type": "array",
+          "required": false,
+          "description": "Object paths of the actors to copy",
+          "items": "string"
+        },
+        {
+          "name": "offset",
+          "type": "vec3",
+          "required": false,
+          "description": "World offset of the first copy from its source; copy i sits at i x offset (default 0, 0, 0)"
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "required": false,
+          "description": "Copies of each actor (default 1, at most 1000 copies in all)",
+          "minimum": 1
+        },
+        {
+          "name": "labelSuffix",
+          "type": "string",
+          "required": false,
+          "description": "Appended to the source label, then the copy's number when count > 1 (default _Copy)"
+        },
+        {
+          "name": "folderPath",
+          "type": "string",
+          "required": false,
+          "description": "Outliner folder for the copies (default the source's folder)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "atLeastOne",
+          "branches": [
+            [
+              "actorLabels"
+            ],
+            [
+              "actorPaths"
+            ]
+          ]
         }
       ]
     },
@@ -17776,8 +19237,21 @@
         {
           "name": "command",
           "type": "string",
-          "required": true,
+          "required": false,
           "description": "Console command to run"
+        },
+        {
+          "name": "commands",
+          "type": "array",
+          "required": false,
+          "description": "Several console commands, run in order in the same world; results[] reports each one",
+          "items": "string"
+        },
+        {
+          "name": "continueOnError",
+          "type": "boolean",
+          "required": false,
+          "description": "With commands: keep going after a command fails (default false, stop at the first failure)"
         },
         {
           "name": "world",
@@ -17797,6 +19271,19 @@
           "type": "number",
           "required": false,
           "description": "Local player whose console runs a PIE command (default 0)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "command"
+            ],
+            [
+              "commands"
+            ]
+          ]
         }
       ],
       "contractExempt": "runs a console command"
@@ -17900,7 +19387,31 @@
           "name": "format",
           "type": "string",
           "required": false,
-          "description": "DataTable: json | csv; MaterialInstance: json (resolved parameters and overrides). Meshes use the FBX exporter; textures use PNG, selected by outputPath extension"
+          "description": "DataTable: json | csv; MaterialInstance: json (resolved parameters and overrides). Meshes pick the exporter from the outputPath extension (.fbx, or .glb/.gltf through the glTF Exporter plugin); a format given for a mesh must match it. Textures use PNG"
+        },
+        {
+          "name": "lod",
+          "type": "integer",
+          "required": false,
+          "description": "Mesh: the LOD to export (default 0). glTF writes that LOD alone; FBX accepts only 0"
+        },
+        {
+          "name": "levelOfDetail",
+          "type": "boolean",
+          "required": false,
+          "description": "FBX mesh: write every LOD as an LOD group (default: the editor's saved FBX export setting)"
+        },
+        {
+          "name": "includeMorphTargets",
+          "type": "boolean",
+          "required": false,
+          "description": "Skeletal mesh, FBX or glTF: include morph targets (default: the exporter's setting)"
+        },
+        {
+          "name": "collision",
+          "type": "boolean",
+          "required": false,
+          "description": "FBX static mesh: write simple collision as UCX meshes (default: the editor's saved FBX export setting)"
         },
         {
           "name": "dryRun",
@@ -18119,6 +19630,12 @@
           "required": false,
           "description": "Node GUIDs or names to export (omit for the whole graph)",
           "items": "string"
+        },
+        {
+          "name": "against",
+          "type": "string",
+          "required": false,
+          "description": "Export the graph as it was in an earlier state of assetPath instead of as it is now, read as blueprint(diff) reads it: checkpoint:<id> (an editor(checkpoint) id, resolved by the server), revision:<rev>, or a bare id, tried as a checkpoint and then as a source control revision. A revision is the provider's id, a unique prefix of 7 or more characters of it, its number, or head"
         }
       ]
     },
@@ -18683,6 +20200,67 @@
               "nameContains"
             ]
           ]
+        }
+      ]
+    },
+    "fit_rigged_mesh_to_skeleton": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "sourceFile",
+          "type": "string",
+          "required": true,
+          "description": "Rigged character to fit: a .glb, .gltf or .fbx file whose bone names match referenceMesh's"
+        },
+        {
+          "name": "referenceMesh",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh on targetSkeleton whose bone hierarchy, frames and height the fit takes"
+        },
+        {
+          "name": "targetSkeleton",
+          "type": "string",
+          "required": true,
+          "description": "Skeleton asset the new meshes use; it must hold every bone of referenceMesh"
+        },
+        {
+          "name": "targetHeight",
+          "type": "any",
+          "required": false,
+          "description": "Height of the fitted character: \"match\" for referenceMesh's height (default), \"source\" for the file's own, or a height in cm"
+        },
+        {
+          "name": "pieceNodes",
+          "type": "object",
+          "required": false,
+          "description": "Map from each output piece name to the file's mesh node names (or material slot names) it holds; omit for one mesh named after the file"
+        },
+        {
+          "name": "destination",
+          "type": "string",
+          "required": true,
+          "description": "Content folder the meshes and their materials are written to, such as /Game/Characters/Boy"
+        },
+        {
+          "name": "namePrefix",
+          "type": "string",
+          "required": false,
+          "description": "Prefix of each mesh's asset name, before the piece name (default SKM_)"
+        },
+        {
+          "name": "replaceExisting",
+          "type": "boolean",
+          "required": false,
+          "description": "Replace a mesh already at an output path when nothing references it (default false)",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the new meshes and materials (default true)",
+          "default": true
         }
       ]
     },
@@ -20083,6 +21661,18 @@
           "type": "boolean",
           "required": false,
           "description": "Include the engine's DescribeActiveTasks / DescribeActiveTrees dumps (default true)"
+        },
+        {
+          "name": "includeBlackboard",
+          "type": "boolean",
+          "required": false,
+          "description": "Include every blackboard key with its typed value (default true)"
+        },
+        {
+          "name": "includePawn",
+          "type": "boolean",
+          "required": false,
+          "description": "Include the controlled pawn's state: alive, possessed, health, moveStatus, focusActor, currentMontage (default true)"
         }
       ]
     },
@@ -20473,6 +22063,42 @@
           "type": "string",
           "required": true,
           "description": "Blueprint asset path to inspect"
+        }
+      ]
+    },
+    "get_geometry_cache_state": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": false,
+          "description": "Actor editor label"
+        },
+        {
+          "name": "actorPath",
+          "type": "string",
+          "required": false,
+          "description": "Full actor object path"
+        },
+        {
+          "name": "componentName",
+          "type": "string",
+          "required": false,
+          "description": "GeometryCacheComponent to read when the actor has more than one"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "actorLabel"
+            ],
+            [
+              "actorPath"
+            ]
+          ]
         }
       ]
     },
@@ -21718,6 +23344,33 @@
           "type": "string",
           "required": false,
           "description": "Only report this sense: Sight | Hearing | Damage | Touch | Team | Prediction"
+        }
+      ]
+    },
+    "get_physics_asset_bodies": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to read",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "boneNames",
+          "type": "array",
+          "required": false,
+          "description": "Only these bodies, by bone name (default every body); an unknown bone is refused",
+          "items": "string"
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh whose reference pose places the shapes in component space (default the SkeletalMesh passed, else the asset's preview mesh)"
         }
       ]
     },
@@ -23833,6 +25486,12 @@
           "description": "Create a PhysicsAsset (default false)"
         },
         {
+          "name": "importAnimations",
+          "type": "boolean",
+          "required": false,
+          "description": "Also import the animations the file carries, bound to the imported skeleton, and read each back under animations (default false)"
+        },
+        {
           "name": "replaceExisting",
           "type": "boolean",
           "required": false,
@@ -23848,6 +25507,12 @@
             "interchange",
             "legacy"
           ]
+        },
+        {
+          "name": "keepLodBuildSettings",
+          "type": "boolean",
+          "required": false,
+          "description": "On a re-import over an existing mesh, put each LOD's build settings (recompute normals, remove degenerates, thresholds) back as they were before (default false)"
         },
         {
           "name": "save",
@@ -23924,6 +25589,23 @@
           "type": "number",
           "required": false,
           "description": "Uniform import scale; 100 fixes metre-authored FBX"
+        },
+        {
+          "name": "vertexColorImportOption",
+          "type": "string",
+          "required": false,
+          "description": "FBX/OBJ vertex colours: replace keeps the file's (default), ignore keeps an existing mesh's or white, override paints vertexOverrideColor",
+          "enum": [
+            "replace",
+            "ignore",
+            "override"
+          ]
+        },
+        {
+          "name": "vertexOverrideColor",
+          "type": "object",
+          "required": false,
+          "description": "Colour for vertexColorImportOption=override, as {r,g,b,a} 0-1 (default white)"
         }
       ]
     },
@@ -24934,6 +26616,38 @@
         }
       ]
     },
+    "link_control_rig_pins": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Control Rig Blueprint asset path",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "RigVM graph holding both pins (default the main rig graph)"
+        },
+        {
+          "name": "fromPin",
+          "type": "string",
+          "required": true,
+          "description": "Output pin path, e.g. GetTransform.Transform"
+        },
+        {
+          "name": "toPin",
+          "type": "string",
+          "required": true,
+          "description": "Input pin path, e.g. SetTransform.Value"
+        }
+      ]
+    },
     "list_actor_descs": {
       "category": "level",
       "params": [
@@ -25544,6 +27258,10 @@
           "description": "Rows to return on this page (default 100, max 1000)"
         }
       ]
+    },
+    "list_content_browser_data_sources": {
+      "category": "editor",
+      "params": []
     },
     "list_control_rig_variables": {
       "category": "animation",
@@ -26967,10 +28685,16 @@
       "category": "widget",
       "params": [
         {
+          "name": "packagePath",
+          "type": "string",
+          "required": false,
+          "description": "Only Widget Blueprints in this content folder, e.g. /Game/UI"
+        },
+        {
           "name": "recursive",
           "type": "boolean",
           "required": false,
-          "description": "Include sub-paths (default true)"
+          "description": "With packagePath, include its sub-folders (default true)"
         },
         {
           "name": "cursor",
@@ -27426,6 +29150,139 @@
               "description": "Third axis value (default 0)"
             }
           ]
+        }
+      ]
+    },
+    "measure_pose": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "AnimSequence to measure"
+        },
+        {
+          "name": "measures",
+          "type": "array",
+          "required": true,
+          "description": "[{type: distance, bones: [a, b]} | {type: yaw, bones: [a, b], against?: [c, d]} | {type: lateral, bone, right: [a, b], origin?: [bones]}, name?]",
+          "items": "object"
+        },
+        {
+          "name": "times",
+          "type": "array",
+          "required": false,
+          "description": "Times in seconds to sample",
+          "items": "number"
+        },
+        {
+          "name": "sampleCount",
+          "type": "integer",
+          "required": false,
+          "description": "Evenly spaced samples over the clip when times is omitted (default 30)",
+          "minimum": 1
+        },
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": false,
+          "description": "Mesh to retarget the pose onto"
+        }
+      ]
+    },
+    "measure_section_layers": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "garmentSection",
+          "type": "integer",
+          "required": true,
+          "description": "Render section of the garment"
+        },
+        {
+          "name": "maxGapCm",
+          "type": "number",
+          "required": false,
+          "description": "Farthest apart two layers can be and still count as one double wall, in cm, above 0 and at most 50 (default 2)"
+        },
+        {
+          "name": "minOpposition",
+          "type": "number",
+          "required": false,
+          "description": "How opposed the two layers' normals must be, 0 to 1, as minus their dot product (default 0.5)"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)"
+        },
+        {
+          "name": "includeVertexIds",
+          "type": "boolean",
+          "required": false,
+          "description": "List the outer, inner and single-walled vertex IDs (default true)"
+        }
+      ]
+    },
+    "measure_section_penetration": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "garmentSection",
+          "type": "integer",
+          "required": true,
+          "description": "Render section of the garment"
+        },
+        {
+          "name": "bodySections",
+          "type": "array",
+          "required": true,
+          "description": "Render sections of the body the garment must stay outside",
+          "items": "integer"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)"
+        },
+        {
+          "name": "animationPath",
+          "type": "string",
+          "required": false,
+          "description": "AnimSequence to pose both sections with; omit for the reference pose"
+        },
+        {
+          "name": "time",
+          "type": "number",
+          "required": false,
+          "description": "Seconds into animationPath (default 0)"
+        },
+        {
+          "name": "offset",
+          "type": "number",
+          "required": false,
+          "description": "First penetrating vertex to list, deepest first (default 0)"
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Penetrating vertices to list, 0 to 20000 (default 100)"
         }
       ]
     },
@@ -29194,6 +31051,68 @@
         }
       ]
     },
+    "offset_section_outward": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "garmentSection",
+          "type": "integer",
+          "required": true,
+          "description": "Render section of the garment"
+        },
+        {
+          "name": "bodySections",
+          "type": "array",
+          "required": true,
+          "description": "Render sections of the body the garment must stay outside",
+          "items": "integer"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)"
+        },
+        {
+          "name": "clearance",
+          "type": "number",
+          "required": false,
+          "description": "Gap to leave between garment and body, in cm, 0 to 50 (default 0.5)"
+        },
+        {
+          "name": "smoothingIterations",
+          "type": "integer",
+          "required": false,
+          "description": "Passes that spread each move to its garment neighbours, 0 to 20 (default 2)"
+        },
+        {
+          "name": "maxIterations",
+          "type": "number",
+          "required": false,
+          "description": "Measure and offset rounds before giving up, 1 to 20 (default 6)"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Measure and plan the move without writing",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh after the rebuild (default true)",
+          "default": true
+        }
+      ]
+    },
     "open_asset": {
       "category": "editor",
       "params": [
@@ -29390,6 +31309,23 @@
       ],
       "contractExempt": "pauses or resumes the running Insights trace"
     },
+    "pie_active_sounds": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "PIE world to read; default the active one"
+        },
+        {
+          "name": "includeDevice",
+          "type": "boolean",
+          "required": false,
+          "description": "Also read the PIE audio device's active sounds, with playback time and resolved volume (default true)"
+        }
+      ]
+    },
     "pie_anim_properties": {
       "category": "pie",
       "params": [
@@ -29418,6 +31354,119 @@
           "description": "Actor label or name in PIE"
         }
       ]
+    },
+    "pie_arrangement_play": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "runId",
+          "type": "string",
+          "required": true,
+          "description": "The hub's id for the run"
+        },
+        {
+          "name": "arrangement",
+          "type": "object",
+          "required": true,
+          "description": "The arrangement as the hub stores it: {id, level, rate, tracks: [{id, performer, mute, solo, instances: [{id, clip, at}]}], checks: [{id, at, length, mode: by_end|throughout|hold|manual, expect?: {value, op, target?, subject?}, instruction?, timeout?}], regions: [{id, start, end}]}"
+        },
+        {
+          "name": "clips",
+          "type": "object",
+          "required": true,
+          "description": "Every clip the tracks place, by id: {rate, length, performer, input}"
+        },
+        {
+          "name": "region",
+          "type": "string",
+          "required": false,
+          "description": "Play from frame 0 to this region's end and judge only the checks that start inside it"
+        },
+        {
+          "name": "from",
+          "type": "number",
+          "required": false,
+          "description": "The playhead: start playback at this frame; checks that start before it are skipped",
+          "minimum": 0
+        },
+        {
+          "name": "loop",
+          "type": "boolean",
+          "required": false,
+          "description": "At the end go back to the loop start (from, else the region's start, else 0) and judge the checks there again, until arrangement_stop"
+        },
+        {
+          "name": "to",
+          "type": "number",
+          "required": false,
+          "description": "End the play, and a loop range, at this frame; checks that start at or after it are skipped",
+          "minimum": 0
+        }
+      ],
+      "contractExempt": "Loads the arrangement's level, starts PIE and plays it"
+    },
+    "pie_arrangement_status": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "runId",
+          "type": "string",
+          "required": true,
+          "description": "The hub's id for the run"
+        }
+      ]
+    },
+    "pie_arrangement_stop": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "runId",
+          "type": "string",
+          "required": true,
+          "description": "The hub's id for the run"
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false,
+          "description": "Why it stopped, for the unsettled checks"
+        }
+      ],
+      "contractExempt": "Ends the run and the PIE session it started"
+    },
+    "pie_arrangement_verdict": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "runId",
+          "type": "string",
+          "required": true,
+          "description": "The hub's id for the run"
+        },
+        {
+          "name": "check",
+          "type": "string",
+          "required": true,
+          "description": "Id of the manual check awaiting its verdict"
+        },
+        {
+          "name": "verdict",
+          "type": "string",
+          "required": true,
+          "description": "The verdict",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false,
+          "description": "What the verdict rests on"
+        }
+      ],
+      "contractExempt": "Settles a check in a running play and resumes PIE"
     },
     "pie_assert_eval": {
       "category": "pie",
@@ -29471,6 +31520,56 @@
     "pie_clients": {
       "category": "pie",
       "params": []
+    },
+    "pie_clip_record_start": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "performer",
+          "type": "object",
+          "required": true,
+          "description": "Who to record: {kind: player, client: 0}, the editor's own player"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "required": false,
+          "description": "Frames per second of a new clip (default 60)",
+          "minimum": 1
+        },
+        {
+          "name": "punch",
+          "type": "object",
+          "required": false,
+          "description": "Punch in: play clip from frame 0 with the person's input locked out, record from `from` to `to` (the clip's frames), and replace that range",
+          "fields": [
+            {
+              "name": "clip",
+              "type": "object",
+              "required": true,
+              "description": "The clip as the hub stores it"
+            },
+            {
+              "name": "from",
+              "type": "number",
+              "required": true,
+              "description": "The frame the take starts on"
+            },
+            {
+              "name": "to",
+              "type": "number",
+              "required": true,
+              "description": "The frame the take ends on"
+            }
+          ]
+        }
+      ],
+      "contractExempt": "Starts PIE and records a performance"
+    },
+    "pie_clip_record_stop": {
+      "category": "pie",
+      "params": [],
+      "contractExempt": "Ends the recording and the PIE session it started"
     },
     "pie_console": {
       "category": "pie",
@@ -29893,6 +31992,73 @@
       ],
       "contractExempt": "Writes a marker into the recording in flight"
     },
+    "pie_montage": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": true,
+          "description": "Actor label or name in PIE"
+        },
+        {
+          "name": "componentName",
+          "type": "string",
+          "required": false,
+          "description": "SkeletalMeshComponent to drive; default the first one with an anim instance"
+        },
+        {
+          "name": "op",
+          "type": "string",
+          "required": false,
+          "description": "play | seek | pause | resume | stop | status (default status)",
+          "enum": [
+            "play",
+            "seek",
+            "pause",
+            "resume",
+            "stop",
+            "status"
+          ]
+        },
+        {
+          "name": "montagePath",
+          "type": "string",
+          "required": false,
+          "description": "AnimMontage asset; required for play, default the active montage otherwise"
+        },
+        {
+          "name": "position",
+          "type": "number",
+          "required": false,
+          "description": "play or seek: position in seconds to jump to"
+        },
+        {
+          "name": "section",
+          "type": "string",
+          "required": false,
+          "description": "play or seek: section to jump to"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "required": false,
+          "description": "play: play rate (default 1); resume or seek: a new play rate"
+        },
+        {
+          "name": "pause",
+          "type": "boolean",
+          "required": false,
+          "description": "play or seek: pause at the position in the same call, so the pose is held exactly (default false)"
+        },
+        {
+          "name": "blendOutTime",
+          "type": "number",
+          "required": false,
+          "description": "stop: blend-out seconds (default the montage's own)"
+        }
+      ]
+    },
     "pie_observe_arm": {
       "category": "pie",
       "params": [
@@ -30262,7 +32428,7 @@
           "name": "track_values",
           "type": "array",
           "required": false,
-          "description": "Dotted value paths sampled each frame; sub:<Class>.<path> reads a subsystem, bone:/bonecs:<Bone>.<channel> a bone",
+          "description": "Dotted value paths sampled each frame; sub:<Class>.<path> reads a subsystem, bone:/bonecs:<Bone>.<channel> a bone, bb:<Actor>.<Key> a blackboard key on that actor's AI controller (.x/.y/.z for a vector)",
           "items": "string"
         },
         {
@@ -31000,543 +33166,6 @@
         }
       ]
     },
-    "pie_script_create": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": true,
-          "description": "Asset name"
-        },
-        {
-          "name": "package_path",
-          "type": "string",
-          "required": false,
-          "description": "Package folder (default /Game/PIEStudio/Scripts)"
-        },
-        {
-          "name": "steps",
-          "type": "array",
-          "required": true,
-          "description": "Steps, run in order: {instruction, judge: auto|manual (default auto), agent_judgeable (manual steps: false means only a person gives the verdict, default true), resolve_in_pie (true: expect.value and the actors arrange and act name only resolve once PIE runs, so script_create and script_update do not check them), arrange: [{kind: spawn, class, at?, rotation?, scale?} | {kind: set, target, path, value} | {kind: call, target, func, args?}] (run when the step starts), act: [{client?, place: {at, offset?, face?} | {location, yaw?} (location and offset as [x, y, z] or {x, y, z})} | {client?, press: {action, frames?}} | {client?, inject: {action, value}} | {client?, hold: {action, value, ms}} | {client?, tape: {action, values, hz?}} | {client?, console} | {client?, capture} | {key: {key | text, event?}} | {wait_ms}] (run after arrange, as uat_run runs a step's do; within_ms counts from its end), expect: {value (tracked value path or last segment, actor id for exists, widget for visible, Input Action asset path for triggered), op: decreasing|increasing|eq|gt|lt|visible|exists|triggered, target (number for eq/gt/lt, boolean for visible/exists, default true, optional least change for decreasing/increasing; none for triggered), within_ms (triggered: 0 or absent waits with no timeout), client (triggered only: the player whose input is watched, 0 the editor's own player (default), 1..N a remote player, as act counts them)}}. triggered passes on the first fresh trigger of the action after act ends (input still held when the window opens does not count) and records triggered_at_ms and action_value as evidence",
-          "items": "object"
-        },
-        {
-          "name": "description",
-          "type": "string",
-          "required": false,
-          "description": "What the script tests"
-        },
-        {
-          "name": "profile",
-          "type": "string",
-          "required": false,
-          "description": "Observation profile asset path"
-        },
-        {
-          "name": "map",
-          "type": "string",
-          "required": false,
-          "description": "Level the script plays in, as a package or object path such as /Game/Maps/L_Arena. A run opens it before PIE and refuses when the open level has unsaved changes; empty plays whatever level is open"
-        },
-        {
-          "name": "default_within_ms",
-          "type": "integer",
-          "required": false,
-          "description": "Default auto-step window in game ms (default 5000)",
-          "minimum": 1
-        },
-        {
-          "name": "manual_only",
-          "type": "boolean",
-          "required": false,
-          "description": "Every step is judged by a verdict: allows a script with no auto step that has an expect (default false)"
-        },
-        {
-          "name": "onConflict",
-          "type": "string",
-          "required": false,
-          "description": "When the asset exists: skip (default), update or replace (overwrite it), error",
-          "enum": [
-            "skip",
-            "update",
-            "replace",
-            "error"
-          ]
-        }
-      ],
-      "contractExempt": "Creates and saves a script asset"
-    },
-    "pie_script_delete": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "path",
-          "type": "string",
-          "required": true,
-          "description": "Test script asset path"
-        },
-        {
-          "name": "confirm",
-          "type": "boolean",
-          "required": false,
-          "description": "Must be true to delete"
-        }
-      ]
-    },
-    "pie_script_list": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "directory",
-          "type": "string",
-          "required": false,
-          "description": "Content folder to list under (default /Game)"
-        }
-      ]
-    },
-    "pie_script_read": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "path",
-          "type": "string",
-          "required": true,
-          "description": "Test script asset path"
-        }
-      ]
-    },
-    "pie_script_replay": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "run_id",
-          "type": "string",
-          "required": false,
-          "description": "Finished run to replay (default the last run)"
-        },
-        {
-          "name": "results_path",
-          "type": "string",
-          "required": false,
-          "description": "results.json of the run to replay, instead of a run id"
-        },
-        {
-          "name": "time_scale",
-          "type": "number",
-          "required": false,
-          "description": "Global time dilation during the replay (default 1)",
-          "minimum": 0
-        },
-        {
-          "name": "auto_stop_pie",
-          "type": "boolean",
-          "required": false,
-          "description": "End PIE when the replay finishes (default true)"
-        },
-        {
-          "name": "pie_instance",
-          "type": "integer",
-          "required": false,
-          "description": "FWorldContext PIEInstance to observe (default the active PIE world)",
-          "minimum": 0
-        },
-        {
-          "name": "client_id",
-          "type": "integer",
-          "required": false,
-          "description": "Local-player index inside the selected PIE world (default 0)",
-          "minimum": 0
-        },
-        {
-          "name": "wait",
-          "type": "boolean",
-          "required": false,
-          "description": "Block until the run finishes or awaits a verdict"
-        },
-        {
-          "name": "timeout_seconds",
-          "type": "number",
-          "required": false,
-          "description": "Most seconds to wait when wait is set",
-          "minimum": 0
-        }
-      ],
-      "contractExempt": "Arms the replayer and observer and starts PIE"
-    },
-    "pie_script_results": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "run_id",
-          "type": "string",
-          "required": false,
-          "description": "Script run id (default the current or last run)"
-        },
-        {
-          "name": "results_path",
-          "type": "string",
-          "required": false,
-          "description": "results.json path, instead of a run id"
-        }
-      ]
-    },
-    "pie_script_run": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "script",
-          "type": "string",
-          "required": false,
-          "description": "Test script asset path"
-        },
-        {
-          "name": "steps",
-          "type": "array",
-          "required": false,
-          "description": "Inline steps instead of a script asset: {instruction, judge: auto|manual (default auto), agent_judgeable (manual steps: false means only a person gives the verdict, default true), resolve_in_pie (true: expect.value and the actors arrange and act name only resolve once PIE runs, so script_create and script_update do not check them), arrange: [{kind: spawn, class, at?, rotation?, scale?} | {kind: set, target, path, value} | {kind: call, target, func, args?}] (run when the step starts), act: [{client?, place: {at, offset?, face?} | {location, yaw?} (location and offset as [x, y, z] or {x, y, z})} | {client?, press: {action, frames?}} | {client?, inject: {action, value}} | {client?, hold: {action, value, ms}} | {client?, tape: {action, values, hz?}} | {client?, console} | {client?, capture} | {key: {key | text, event?}} | {wait_ms}] (run after arrange, as uat_run runs a step's do; within_ms counts from its end), expect: {value (tracked value path or last segment, actor id for exists, widget for visible, Input Action asset path for triggered), op: decreasing|increasing|eq|gt|lt|visible|exists|triggered, target (number for eq/gt/lt, boolean for visible/exists, default true, optional least change for decreasing/increasing; none for triggered), within_ms (triggered: 0 or absent waits with no timeout), client (triggered only: the player whose input is watched, 0 the editor's own player (default), 1..N a remote player, as act counts them)}}. triggered passes on the first fresh trigger of the action after act ends (input still held when the window opens does not count) and records triggered_at_ms and action_value as evidence",
-          "items": "object"
-        },
-        {
-          "name": "name",
-          "type": "string",
-          "required": false,
-          "description": "Name for an inline run (default inline)"
-        },
-        {
-          "name": "profile",
-          "type": "string",
-          "required": false,
-          "description": "Observation profile asset path; overrides the script's"
-        },
-        {
-          "name": "map",
-          "type": "string",
-          "required": false,
-          "description": "Level to open before PIE; overrides the script's. Mode manual leaves the open level as it is"
-        },
-        {
-          "name": "record",
-          "type": "boolean",
-          "required": false,
-          "description": "Record input so pie_script_replay can rerun it (default true)"
-        },
-        {
-          "name": "start_pie",
-          "type": "boolean",
-          "required": false,
-          "description": "Start PIE when it is not running (default false)"
-        },
-        {
-          "name": "block_on_manual",
-          "type": "boolean",
-          "required": false,
-          "description": "Hold the run at each manual block until every step in it has a verdict (default true)"
-        },
-        {
-          "name": "mode",
-          "type": "string",
-          "required": false,
-          "description": "full (default) plays the script in PIE; manual starts no PIE, observer or recording, leaves auto steps unchecked and puts every manual step up for its verdict at once",
-          "enum": [
-            "full",
-            "manual"
-          ]
-        },
-        {
-          "name": "default_within_ms",
-          "type": "integer",
-          "required": false,
-          "description": "Default auto-step window in game ms; overrides the script's (default 5000)",
-          "minimum": 1
-        },
-        {
-          "name": "pie_instance",
-          "type": "integer",
-          "required": false,
-          "description": "FWorldContext PIEInstance the run observes, and whose player act entries with no client drive and triggered steps on client 0 watch. Without it the observer takes the active PIE world and those entries take the editor's own player: the listen-server host, else the lowest PIE instance",
-          "minimum": 0
-        },
-        {
-          "name": "client_id",
-          "type": "integer",
-          "required": false,
-          "description": "Local-player index inside that PIE world, for observing, client 0 act entries and client 0 triggered steps alike (default 0)",
-          "minimum": 0
-        },
-        {
-          "name": "wait",
-          "type": "boolean",
-          "required": false,
-          "description": "Block until the run finishes or awaits a verdict"
-        },
-        {
-          "name": "timeout_seconds",
-          "type": "number",
-          "required": false,
-          "description": "Most seconds to wait when wait is set",
-          "minimum": 0
-        }
-      ],
-      "choices": [
-        {
-          "mode": "exactlyOne",
-          "branches": [
-            [
-              "script"
-            ],
-            [
-              "steps"
-            ]
-          ]
-        }
-      ],
-      "contractExempt": "Arms the observer and recorder and can start PIE"
-    },
-    "pie_script_runs": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "script",
-          "type": "string",
-          "required": false,
-          "description": "Test script asset path: only that script's runs"
-        },
-        {
-          "name": "limit",
-          "type": "integer",
-          "required": false,
-          "description": "Most runs, newest first (default 50)",
-          "minimum": 1
-        },
-        {
-          "name": "include_steps",
-          "type": "boolean",
-          "required": false,
-          "description": "Each run's per-step results (default true)"
-        }
-      ]
-    },
-    "pie_script_status": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "run_id",
-          "type": "string",
-          "required": false,
-          "description": "Script run id (default the current or last run)"
-        },
-        {
-          "name": "since_seq",
-          "type": "integer",
-          "required": false,
-          "description": "Only events with a larger seq (default 0, every event)",
-          "minimum": 0
-        },
-        {
-          "name": "wait",
-          "type": "boolean",
-          "required": false,
-          "description": "Block until the run finishes or awaits a verdict"
-        },
-        {
-          "name": "timeout_seconds",
-          "type": "number",
-          "required": false,
-          "description": "Most seconds to wait when wait is set",
-          "minimum": 0
-        }
-      ]
-    },
-    "pie_script_stop": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "run_id",
-          "type": "string",
-          "required": false,
-          "description": "Run to stop; must be the active run when given"
-        },
-        {
-          "name": "reason",
-          "type": "string",
-          "required": false,
-          "description": "Recorded as the run's stop reason"
-        }
-      ]
-    },
-    "pie_script_update": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "path",
-          "type": "string",
-          "required": true,
-          "description": "Test script asset path"
-        },
-        {
-          "name": "steps",
-          "type": "array",
-          "required": false,
-          "description": "Replacement steps: {instruction, judge: auto|manual (default auto), agent_judgeable (manual steps: false means only a person gives the verdict, default true), resolve_in_pie (true: expect.value and the actors arrange and act name only resolve once PIE runs, so script_create and script_update do not check them), arrange: [{kind: spawn, class, at?, rotation?, scale?} | {kind: set, target, path, value} | {kind: call, target, func, args?}] (run when the step starts), act: [{client?, place: {at, offset?, face?} | {location, yaw?} (location and offset as [x, y, z] or {x, y, z})} | {client?, press: {action, frames?}} | {client?, inject: {action, value}} | {client?, hold: {action, value, ms}} | {client?, tape: {action, values, hz?}} | {client?, console} | {client?, capture} | {key: {key | text, event?}} | {wait_ms}] (run after arrange, as uat_run runs a step's do; within_ms counts from its end), expect: {value (tracked value path or last segment, actor id for exists, widget for visible, Input Action asset path for triggered), op: decreasing|increasing|eq|gt|lt|visible|exists|triggered, target (number for eq/gt/lt, boolean for visible/exists, default true, optional least change for decreasing/increasing; none for triggered), within_ms (triggered: 0 or absent waits with no timeout), client (triggered only: the player whose input is watched, 0 the editor's own player (default), 1..N a remote player, as act counts them)}}. triggered passes on the first fresh trigger of the action after act ends (input still held when the window opens does not count) and records triggered_at_ms and action_value as evidence",
-          "items": "object"
-        },
-        {
-          "name": "description",
-          "type": "string",
-          "required": false,
-          "description": "What the script tests"
-        },
-        {
-          "name": "profile",
-          "type": "string",
-          "required": false,
-          "description": "Observation profile asset path; empty clears it"
-        },
-        {
-          "name": "map",
-          "type": "string",
-          "required": false,
-          "description": "Level the script plays in; empty clears it"
-        },
-        {
-          "name": "default_within_ms",
-          "type": "integer",
-          "required": false,
-          "description": "Default auto-step window in game ms",
-          "minimum": 1
-        },
-        {
-          "name": "manual_only",
-          "type": "boolean",
-          "required": false,
-          "description": "Every step is judged by a verdict: allows a script with no auto step that has an expect (default false)"
-        }
-      ]
-    },
-    "pie_script_validate": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "steps",
-          "type": "array",
-          "required": true,
-          "description": "Steps to check, as script_create takes them: {instruction, judge: auto|manual (default auto), agent_judgeable (manual steps: false means only a person gives the verdict, default true), resolve_in_pie (true: expect.value and the actors arrange and act name only resolve once PIE runs, so script_create and script_update do not check them), arrange: [{kind: spawn, class, at?, rotation?, scale?} | {kind: set, target, path, value} | {kind: call, target, func, args?}] (run when the step starts), act: [{client?, place: {at, offset?, face?} | {location, yaw?} (location and offset as [x, y, z] or {x, y, z})} | {client?, press: {action, frames?}} | {client?, inject: {action, value}} | {client?, hold: {action, value, ms}} | {client?, tape: {action, values, hz?}} | {client?, console} | {client?, capture} | {key: {key | text, event?}} | {wait_ms}] (run after arrange, as uat_run runs a step's do; within_ms counts from its end), expect: {value (tracked value path or last segment, actor id for exists, widget for visible, Input Action asset path for triggered), op: decreasing|increasing|eq|gt|lt|visible|exists|triggered, target (number for eq/gt/lt, boolean for visible/exists, default true, optional least change for decreasing/increasing; none for triggered), within_ms (triggered: 0 or absent waits with no timeout), client (triggered only: the player whose input is watched, 0 the editor's own player (default), 1..N a remote player, as act counts them)}}. triggered passes on the first fresh trigger of the action after act ends (input still held when the window opens does not count) and records triggered_at_ms and action_value as evidence",
-          "items": "object"
-        },
-        {
-          "name": "profile",
-          "type": "string",
-          "required": false,
-          "description": "Observation profile asset path the script would use"
-        },
-        {
-          "name": "map",
-          "type": "string",
-          "required": false,
-          "description": "Level the script would play in"
-        },
-        {
-          "name": "manual_only",
-          "type": "boolean",
-          "required": false,
-          "description": "Every step is judged by a verdict: allows a script with no auto step that has an expect (default false)"
-        }
-      ]
-    },
-    "pie_script_values": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "target",
-          "type": "string",
-          "required": false,
-          "description": "Actor class or Blueprint to report on: its actors in the level, and whether it is the player pawn"
-        },
-        {
-          "name": "profile",
-          "type": "string",
-          "required": false,
-          "description": "Observation profile asset path whose tracked values to list"
-        },
-        {
-          "name": "limit",
-          "type": "integer",
-          "required": false,
-          "description": "Most entries per list (default 400)",
-          "minimum": 1
-        }
-      ]
-    },
-    "pie_script_verdict": {
-      "category": "pie",
-      "params": [
-        {
-          "name": "step",
-          "type": "integer",
-          "required": true,
-          "description": "Manual step index, 0-based",
-          "minimum": 0
-        },
-        {
-          "name": "verdict",
-          "type": "string",
-          "required": true,
-          "description": "Verdict",
-          "enum": [
-            "pass",
-            "fail",
-            "skip"
-          ]
-        },
-        {
-          "name": "note",
-          "type": "string",
-          "required": false,
-          "description": "Tester's note"
-        },
-        {
-          "name": "run_id",
-          "type": "string",
-          "required": false,
-          "description": "Run the step belongs to (default the current or last run)"
-        },
-        {
-          "name": "source",
-          "type": "string",
-          "required": false,
-          "description": "Who judged the step: human (default) or agent. An agent verdict needs evidence and is refused on a step with agent_judgeable false. elicitation is the verdict form's human channel, action an alias of human",
-          "enum": [
-            "human",
-            "agent",
-            "elicitation",
-            "action"
-          ]
-        },
-        {
-          "name": "evidence",
-          "type": "object",
-          "required": false,
-          "description": "What the verdict rests on; required when source is agent",
-          "fields": [
-            {
-              "name": "note",
-              "type": "string",
-              "required": true,
-              "description": "What was observed"
-            },
-            {
-              "name": "captures",
-              "type": "array",
-              "required": false,
-              "description": "Capture files that show it: absolute, or relative to the run's output_dir; each must exist",
-              "items": "string"
-            }
-          ]
-        }
-      ]
-    },
     "pie_send_key": {
       "category": "pie",
       "params": [
@@ -31736,6 +33365,75 @@
         }
       ],
       "contractExempt": "starts Play In Editor"
+    },
+    "pie_stream_start": {
+      "category": "pie",
+      "params": [
+        {
+          "name": "signallingUrl",
+          "type": "string",
+          "required": true,
+          "description": "ws:// or wss:// URL of the signalling server the editor's streamer connects to"
+        },
+        {
+          "name": "streamerId",
+          "type": "string",
+          "required": false,
+          "description": "Id the streamer identifies itself with at the signalling server (default ue-mcp)"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "pie (default): the PIE viewport, armed until PIE starts; level_viewport: the active level viewport; editor: the whole editor",
+          "enum": [
+            "pie",
+            "level_viewport",
+            "editor"
+          ]
+        },
+        {
+          "name": "resolution",
+          "type": "string",
+          "required": false,
+          "description": "WIDTHxHEIGHT such as 1280x720. Resizes the offscreen editor's window, or fixes the level viewport's size"
+        },
+        {
+          "name": "fps",
+          "type": "integer",
+          "required": false,
+          "description": "Encoded frame rate (default 30)",
+          "minimum": 1
+        },
+        {
+          "name": "maxBitrateKbps",
+          "type": "integer",
+          "required": false,
+          "description": "Ceiling on the WebRTC bitrate in kbps (default 4000)",
+          "minimum": 100
+        },
+        {
+          "name": "codec",
+          "type": "string",
+          "required": false,
+          "description": "Video codec (default H264)",
+          "enum": [
+            "H264",
+            "VP8",
+            "VP9",
+            "AV1"
+          ]
+        }
+      ]
+    },
+    "pie_stream_status": {
+      "category": "pie",
+      "params": []
+    },
+    "pie_stream_stop": {
+      "category": "pie",
+      "params": [],
+      "contractExempt": "Takes no parameters and stops and disarms the stream"
     },
     "pie_test_list": {
       "category": "pie",
@@ -32026,8 +33724,33 @@
             {
               "name": "staticMesh",
               "type": "string",
-              "required": true,
-              "description": "Static mesh asset path"
+              "required": false,
+              "description": "Static mesh asset path; give this or shape"
+            },
+            {
+              "name": "shape",
+              "type": "string",
+              "required": false,
+              "description": "Engine basic shape instead of staticMesh: Cube, Sphere, Cylinder, Cone or Plane"
+            },
+            {
+              "name": "material",
+              "type": "string",
+              "required": false,
+              "description": "Material for slot 0"
+            },
+            {
+              "name": "materials",
+              "type": "array",
+              "required": false,
+              "description": "Materials by slot; an empty string keeps that slot's mesh material",
+              "items": "string"
+            },
+            {
+              "name": "folder",
+              "type": "string",
+              "required": false,
+              "description": "World Outliner folder path, such as Blockout/Floor2"
             },
             {
               "name": "location",
@@ -32629,6 +34352,42 @@
       ],
       "contractExempt": "purges loaded Python modules"
     },
+    "pve_export": {
+      "category": "pcg",
+      "params": [
+        {
+          "name": "op",
+          "type": "string",
+          "required": false,
+          "description": "support | settings | execute | export (default) | state | cancel"
+        },
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": false,
+          "description": "Procedural Vegetation asset, or the graph inside it; every op but support needs it"
+        },
+        {
+          "name": "exportNode",
+          "type": "string",
+          "required": false,
+          "description": "One Export node by the name op=settings reports; empty exports every Export node"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the created assets (default false)"
+        },
+        {
+          "name": "overwriteExisting",
+          "type": "boolean",
+          "required": false,
+          "description": "Allow replacing existing assets where the node's Asset Replace Policy is Replace (default false)"
+        }
+      ],
+      "contractExempt": "runs the optional UE 5.9 Procedural Vegetation Editor plugin's export"
+    },
     "query_components": {
       "category": "level",
       "params": [
@@ -32655,6 +34414,12 @@
           "type": "string",
           "required": false,
           "description": "Case-insensitive substring over the component instance name"
+        },
+        {
+          "name": "componentTag",
+          "type": "string",
+          "required": false,
+          "description": "Component must carry this tag in ComponentTags"
         },
         {
           "name": "actorLabelPrefix",
@@ -33598,6 +35363,57 @@
         }
       ]
     },
+    "read_cloth_weight_map": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "clothingAsset",
+          "type": "string",
+          "required": false,
+          "description": "Clothing asset by name (optional when the mesh has one)"
+        },
+        {
+          "name": "assetLodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "LOD inside the clothing asset (default 0)"
+        },
+        {
+          "name": "mapName",
+          "type": "string",
+          "required": true,
+          "description": "Weight map target: MaxDistance, BackstopDistance, BackstopRadius, AnimDriveStiffness, AnimDriveDamping, TetherEndsMask, or a Chaos target such as EdgeStiffness, Drag or Lift; an unknown name lists the valid ones"
+        },
+        {
+          "name": "offset",
+          "type": "number",
+          "required": false,
+          "description": "First vertex of the page (default 0)"
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Values per page (default 1000, at most 10000)"
+        },
+        {
+          "name": "includePositions",
+          "type": "boolean",
+          "required": false,
+          "description": "Also return each vertex's component-space position (default false)",
+          "default": false
+        }
+      ]
+    },
     "read_component_properties": {
       "category": "blueprint",
       "params": [
@@ -33787,6 +35603,17 @@
           "type": "string",
           "required": true,
           "description": "EnvQuery asset path"
+        }
+      ]
+    },
+    "read_geometry_cache": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "GeometryCache asset path"
         }
       ]
     },
@@ -34199,6 +36026,37 @@
         }
       ]
     },
+    "read_mesh_normals_report": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "StaticMesh or SkeletalMesh"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)",
+          "minimum": 0
+        },
+        {
+          "name": "splitAngleDeg",
+          "type": "number",
+          "required": false,
+          "description": "A vertex counts as split when two of its instances' normals differ by more than this (default 1)"
+        },
+        {
+          "name": "maxDiscontinuities",
+          "type": "integer",
+          "required": false,
+          "description": "Most split vertices listed, sharpest first (default 50)",
+          "minimum": 0
+        }
+      ]
+    },
     "read_mirror_data_table": {
       "category": "animation",
       "params": [
@@ -34210,6 +36068,44 @@
           "aliases": [
             "path"
           ]
+        }
+      ]
+    },
+    "read_niagara_curve_data_interfaces": {
+      "category": "niagara",
+      "params": [
+        {
+          "name": "systemPath",
+          "type": "string",
+          "required": true,
+          "description": "NiagaraSystem asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "emitterName",
+          "type": "string",
+          "required": false,
+          "description": "Emitter handle name. Omit to address the emitter by emitterIndex"
+        },
+        {
+          "name": "nameContains",
+          "type": "string",
+          "required": false,
+          "description": "Case-insensitive substring over the data interface's object name, e.g. ColorFromCurve"
+        },
+        {
+          "name": "includeKeys",
+          "type": "boolean",
+          "required": false,
+          "description": "Return every key of every curve (default true)"
+        },
+        {
+          "name": "includeCompiled",
+          "type": "boolean",
+          "required": false,
+          "description": "Also list the compiled scripts' cached copies (default false)"
         }
       ]
     },
@@ -34487,6 +36383,42 @@
         }
       ]
     },
+    "read_render_target": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "TextureRenderTarget2D asset path, or the object path of a transient target"
+        },
+        {
+          "name": "rgbaChannels",
+          "type": "string",
+          "required": false,
+          "description": "Channels to report, letters from rgba (default rgba)"
+        },
+        {
+          "name": "region",
+          "type": "object",
+          "required": false,
+          "description": "Pixel rectangle {x, y, width, height} to read (default the whole target)"
+        },
+        {
+          "name": "stride",
+          "type": "integer",
+          "required": false,
+          "description": "Sample every Nth pixel in each axis for the stats, 1-1024 (default 1)"
+        },
+        {
+          "name": "points",
+          "type": "array",
+          "required": false,
+          "description": "Pixels [{x, y}] whose exact values to return",
+          "items": "object"
+        }
+      ]
+    },
     "read_runtime_virtual_texture": {
       "category": "material",
       "params": [
@@ -34683,6 +36615,96 @@
         }
       ]
     },
+    "read_skeletal_mesh_weight_report": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "sectionIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Render section whose source vertices to select; not with vertexIds"
+        },
+        {
+          "name": "vertexIds",
+          "type": "array",
+          "required": false,
+          "description": "Source vertex IDs to select, any number; not with sectionIndex",
+          "items": "integer"
+        },
+        {
+          "name": "boneGroups",
+          "type": "array",
+          "required": false,
+          "description": "Named bone sets to total, such as arms, at most 64",
+          "items": "object",
+          "fields": [
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "description": "Group name, unique"
+            },
+            {
+              "name": "bones",
+              "type": "array",
+              "required": true,
+              "description": "Bones in the group",
+              "items": "string"
+            },
+            {
+              "name": "includeChildBones",
+              "type": "boolean",
+              "required": false,
+              "description": "Also count every bone below each named bone (default false)"
+            }
+          ]
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0); generated LODs without source geometry are refused"
+        },
+        {
+          "name": "profileName",
+          "type": "string",
+          "required": false,
+          "description": "Existing skin-weight profile; omit or pass 'default' for the default profile"
+        },
+        {
+          "name": "box",
+          "type": "object",
+          "required": false,
+          "description": "Keep only selected vertices whose bind-pose position is inside {min: {x,y,z}, max: {x,y,z}}, in the mesh's component space (cm)",
+          "fields": [
+            {
+              "name": "min",
+              "type": "vec3",
+              "required": true,
+              "description": "Box minimum (cm)"
+            },
+            {
+              "name": "max",
+              "type": "vec3",
+              "required": true,
+              "description": "Box maximum (cm)"
+            }
+          ]
+        },
+        {
+          "name": "jointBands",
+          "type": "object",
+          "required": false,
+          "description": "{joint, from?: -12, to?: 12, step?: 2, radius?}: the share on the joint's bone and below it in bands of cm along the limb from the joint, with the top other bones per band"
+        }
+      ]
+    },
     "read_sound_routing": {
       "category": "audio",
       "params": [
@@ -34827,6 +36849,33 @@
           "type": "string",
           "required": false,
           "description": "Case-insensitive substring filter on keys"
+        }
+      ]
+    },
+    "read_timeline": {
+      "category": "blueprint",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Blueprint asset path. Read and graph actions also accept a World/umap path, resolved to that map's level script Blueprint",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "timelineName",
+          "type": "string",
+          "required": false,
+          "description": "Timeline to read; omit for every timeline in the Blueprint"
+        },
+        {
+          "name": "includeKeys",
+          "type": "boolean",
+          "required": false,
+          "description": "Return each track's keys (default true); false returns key counts only",
+          "default": true
         }
       ]
     },
@@ -35130,6 +37179,53 @@
               "assetPaths"
             ]
           ]
+        }
+      ]
+    },
+    "recombine_pin": {
+      "category": "blueprint",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Blueprint asset path. Read and graph actions also accept a World/umap path, resolved to that map's level script Blueprint",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "Graph name or the selector list_graphs reports (default EventGraph)"
+        },
+        {
+          "name": "graphSelector",
+          "type": "string",
+          "required": false,
+          "description": "The exact selector list_graphs reports, which separates two graphs sharing a name. Wins over graphName"
+        },
+        {
+          "name": "nodeId",
+          "type": "string",
+          "required": true,
+          "description": "Node GUID, as get_connections and find_nodes report it, or the node name",
+          "aliases": [
+            "nodeName"
+          ]
+        },
+        {
+          "name": "pinName",
+          "type": "string",
+          "required": true,
+          "description": "The split struct pin, or any of its sub-pins (ReturnValue_X)"
+        },
+        {
+          "name": "deferCompile",
+          "type": "boolean",
+          "required": false,
+          "description": "Skip this write's compile (default false) so a sequence of node writes compiles once, with blueprint(compile), at the end"
         }
       ]
     },
@@ -35468,6 +37564,62 @@
           "type": "boolean",
           "required": false,
           "description": "Write the edited package to disk (default true). false leaves it dirty in memory and writes nothing; editor(save_dirty) saves it later",
+          "default": true
+        }
+      ]
+    },
+    "regenerate_skeletal_lods": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "shares",
+          "type": "array",
+          "required": false,
+          "description": "Fraction of LOD 0's triangles each LOD after it keeps, one value above 0 and at most 1 per LOD; more values than the mesh has LODs adds LODs (default halves per existing LOD: 0.5, 0.25, ...)",
+          "items": "number"
+        },
+        {
+          "name": "method",
+          "type": "string",
+          "required": false,
+          "description": "Simplifier (default AttributeAware)",
+          "enum": [
+            "StandardQEM",
+            "VolumePreserving",
+            "AttributeAware",
+            "AttributeAwareV2"
+          ]
+        },
+        {
+          "name": "preserveVertexPositions",
+          "type": "boolean",
+          "required": false,
+          "description": "Keep every remaining vertex at a position LOD 0 has, so small parts are not moved by collapses (default false)"
+        },
+        {
+          "name": "allowSeamCollapse",
+          "type": "boolean",
+          "required": false,
+          "description": "Let the simplifier collapse UV and normal seams (default true)"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Report each LOD's target triangle count without changing anything",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh (default true)",
           "default": true
         }
       ]
@@ -35922,6 +38074,26 @@
         }
       ]
     },
+    "remove_clothing_asset": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "clothingAsset",
+          "type": "string",
+          "required": true,
+          "description": "Clothing asset to unbind from every section and remove"
+        }
+      ]
+    },
     "remove_collection_parameter": {
       "category": "material",
       "params": [
@@ -36137,6 +38309,13 @@
           "required": false,
           "description": "Save after removing rows (default true)",
           "default": true
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Return wouldRemove, missingRowNames and rowCountAfter without changing the table (default false)",
+          "default": false
         }
       ],
       "choices": [
@@ -36168,9 +38347,15 @@
         {
           "name": "rowNames",
           "type": "array",
-          "required": true,
+          "required": false,
           "description": "1-500 rows to remove; names the table lacks are listed in missingRowNames",
           "items": "string"
+        },
+        {
+          "name": "rowName",
+          "type": "string",
+          "required": false,
+          "description": "One row to remove, in place of rowNames"
         },
         {
           "name": "save",
@@ -36185,6 +38370,19 @@
           "required": false,
           "description": "Return wouldRemove, missingRowNames and rowCountAfter without changing the table (default false)",
           "default": false
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "rowName"
+            ],
+            [
+              "rowNames"
+            ]
+          ]
         }
       ]
     },
@@ -36817,6 +39015,61 @@
         }
       ]
     },
+    "remove_menu_entries": {
+      "category": "editor",
+      "params": [
+        {
+          "name": "menuPath",
+          "type": "string",
+          "required": true,
+          "description": "Registered menu name, as dump_tool_menus lists it"
+        },
+        {
+          "name": "entryNames",
+          "type": "array",
+          "required": false,
+          "description": "Entries to remove",
+          "items": "string"
+        },
+        {
+          "name": "section",
+          "type": "string",
+          "required": false,
+          "description": "Section to remove whole, or the section the entries are in"
+        },
+        {
+          "name": "wholeMenu",
+          "type": "boolean",
+          "required": false,
+          "description": "Remove the whole menu"
+        },
+        {
+          "name": "restore",
+          "type": "boolean",
+          "required": false,
+          "description": "Put back the entries earlier calls removed from this menu in this session (the rollback of an entry removal)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "atLeastOne",
+          "branches": [
+            [
+              "entryNames"
+            ],
+            [
+              "section"
+            ],
+            [
+              "wholeMenu"
+            ],
+            [
+              "restore"
+            ]
+          ]
+        }
+      ]
+    },
     "remove_montage_section": {
       "category": "animation",
       "params": [
@@ -37015,6 +39268,32 @@
         }
       ]
     },
+    "remove_niagara_user_parameter": {
+      "category": "niagara",
+      "params": [
+        {
+          "name": "systemPath",
+          "type": "string",
+          "required": true,
+          "description": "NiagaraSystem asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Parameter name, with or without the User. prefix"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the system (default true)"
+        }
+      ]
+    },
     "remove_pcg_node": {
       "category": "pcg",
       "params": [
@@ -37032,6 +39311,33 @@
           "type": "string",
           "required": true,
           "description": "Engine name of the node, as read_graph reports it"
+        }
+      ]
+    },
+    "remove_physics_asset_body": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to edit",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "boneName",
+          "type": "string",
+          "required": true,
+          "description": "Bone whose body to remove, with the constraints that use it"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the asset after the edit (default true)",
+          "default": true
         }
       ]
     },
@@ -37191,6 +39497,36 @@
           "type": "integer",
           "required": true,
           "description": "Index of the section to remove, as get_sequence_info lists them"
+        }
+      ]
+    },
+    "remove_skeletal_mesh_section": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "sectionIndex",
+          "type": "integer",
+          "required": true,
+          "description": "Render section whose geometry to delete from the source LOD"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0)"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh after the rebuild (default true)",
+          "default": true
         }
       ]
     },
@@ -38378,6 +40714,130 @@
       ],
       "contractExempt": "starts a latent preview-world render job and writes PNGs and a manifest"
     },
+    "render_pose": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "meshes",
+          "type": "array",
+          "required": true,
+          "description": "1-32 skeletal meshes rendered together",
+          "items": "object",
+          "fields": [
+            {
+              "name": "meshPath",
+              "type": "string",
+              "required": true,
+              "description": "SkeletalMesh asset path"
+            },
+            {
+              "name": "color",
+              "type": "object",
+              "required": false,
+              "description": "Flat colour {r, g, b}, 0-1 or 0-255 (default a distinct palette colour per mesh)"
+            },
+            {
+              "name": "location",
+              "type": "vec3",
+              "required": false,
+              "description": "Offset of this mesh in cm (default zero)"
+            },
+            {
+              "name": "rotation",
+              "type": "rotator",
+              "required": false,
+              "description": "Rotation of this mesh (default zero)"
+            }
+          ]
+        },
+        {
+          "name": "outputDir",
+          "type": "string",
+          "required": true,
+          "description": "Absolute or project-relative directory for the PNGs"
+        },
+        {
+          "name": "animationPath",
+          "type": "string",
+          "required": false,
+          "description": "AnimSequence or montage to pose every mesh from (default the reference pose)"
+        },
+        {
+          "name": "times",
+          "type": "array",
+          "required": false,
+          "description": "Animation times in seconds, one image set each (default 0)",
+          "items": "number"
+        },
+        {
+          "name": "boneRotations",
+          "type": "object",
+          "required": false,
+          "description": "{boneName: {pitch, yaw, roll}}: local rotations added on top of the pose, on every mesh with that bone"
+        },
+        {
+          "name": "views",
+          "type": "array",
+          "required": false,
+          "description": "Named views (front, back, left, right, top, bottom, threeQuarter, threeQuarterRight, threeQuarterBack) or {name, direction} from the subject towards the camera (default front)"
+        },
+        {
+          "name": "projection",
+          "type": "string",
+          "required": false,
+          "description": "orthographic (default) | perspective"
+        },
+        {
+          "name": "frameBone",
+          "type": "string",
+          "required": false,
+          "description": "Frame a cube around this bone instead of the whole set"
+        },
+        {
+          "name": "frameSizeCm",
+          "type": "number",
+          "required": false,
+          "description": "Edge of the cube framed around frameBone (default 50)"
+        },
+        {
+          "name": "frameZMin",
+          "type": "number",
+          "required": false,
+          "description": "Frame only the set's bounds above this world height in cm"
+        },
+        {
+          "name": "frameZMax",
+          "type": "number",
+          "required": false,
+          "description": "Frame only the set's bounds below this world height in cm"
+        },
+        {
+          "name": "shading",
+          "type": "string",
+          "required": false,
+          "description": "lit | flatColor | unlit | wireframe (default flatColor when any mesh has a colour, else lit)"
+        },
+        {
+          "name": "resolution",
+          "type": "integer",
+          "required": false,
+          "description": "Image edge in pixels, 64-4096 (default 768)"
+        },
+        {
+          "name": "filePrefix",
+          "type": "string",
+          "required": false,
+          "description": "File name prefix (default pose); files are <prefix>_t<time>_<view>.png"
+        },
+        {
+          "name": "background",
+          "type": "object",
+          "required": false,
+          "description": "Background colour {r, g, b} (default mid grey)"
+        }
+      ],
+      "contractExempt": "creates a preview world and writes PNG files"
+    },
     "render_sequence_frames": {
       "category": "editor",
       "params": [
@@ -38810,6 +41270,56 @@
         }
       ]
     },
+    "replace_widget_class": {
+      "category": "widget",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Widget Blueprint or Editor Utility asset path, e.g. /Game/UI/WBP_Example (#798)",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "widgetName",
+          "type": "string",
+          "required": true,
+          "description": "Name of a widget inside the tree (#798)"
+        },
+        {
+          "name": "newClass",
+          "type": "string",
+          "required": true,
+          "description": "Widget class to become: alias (button), class name or path, or a Blueprint widget class path"
+        },
+        {
+          "name": "copyProperties",
+          "type": "string",
+          "required": false,
+          "description": "nonStyle (default) copies the shared layout and behaviour properties and keeps the new class's style defaults; all copies style too; none copies nothing",
+          "enum": [
+            "nonStyle",
+            "all",
+            "none"
+          ]
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Report what would be kept, copied and lost without changing the asset (default false)",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the Widget Blueprint after a clean compile (default false)"
+        }
+      ]
+    },
     "report_noise_event": {
       "category": "gameplay",
       "params": [
@@ -39237,6 +41747,63 @@
               "description": "The text the field ends up holding"
             }
           ]
+        },
+        {
+          "name": "set",
+          "type": "array",
+          "required": false,
+          "description": "The dialog's form controls to set before the button is pressed, named as list_dialogs reports them under form: a table row or checkbox by id, a text field or combo by index. Each is read back under setApplied, and a row id the dialog no longer has refuses the call with its current rows",
+          "items": "object",
+          "fields": [
+            {
+              "name": "row",
+              "type": "string",
+              "required": false,
+              "description": "Id of a table row from form.tables[].rows[].id"
+            },
+            {
+              "name": "checkbox",
+              "type": "string",
+              "required": false,
+              "description": "Id of a checkbox from form.checkboxes[].id"
+            },
+            {
+              "name": "checked",
+              "type": "boolean",
+              "required": false,
+              "description": "Whether the row or checkbox ends up ticked"
+            },
+            {
+              "name": "textField",
+              "type": "number",
+              "required": false,
+              "description": "Index of a text field from form.textFields[].index"
+            },
+            {
+              "name": "text",
+              "type": "string",
+              "required": false,
+              "description": "The text the field ends up holding"
+            },
+            {
+              "name": "combo",
+              "type": "number",
+              "required": false,
+              "description": "Index of a combo from form.combos[].index"
+            },
+            {
+              "name": "option",
+              "type": "string",
+              "required": false,
+              "description": "Combo option to select, by its label"
+            },
+            {
+              "name": "optionIndex",
+              "type": "number",
+              "required": false,
+              "description": "Combo option to select, by its index"
+            }
+          ]
         }
       ],
       "choices": [
@@ -39257,6 +41824,9 @@
             ],
             [
               "textFields"
+            ],
+            [
+              "set"
             ]
           ]
         }
@@ -39437,6 +42007,24 @@
         }
       ]
     },
+    "restore_skeletal_mesh_snapshot": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "snapshotPath",
+          "type": "string",
+          "required": true,
+          "description": "Snapshot file a garment edit wrote, as its rollback names it"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh after the rebuild (default true)",
+          "default": true
+        }
+      ]
+    },
     "restore_widget_navigation": {
       "category": "widget",
       "params": [
@@ -39455,6 +42043,120 @@
           "required": true,
           "description": "The captured navigation snapshot set_navigation / clear_navigation return in their rollback payload",
           "items": "object"
+        }
+      ]
+    },
+    "restrict_skeletal_mesh_influences": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "sectionIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Render section whose source vertices to select; not with vertexIds"
+        },
+        {
+          "name": "vertexIds",
+          "type": "array",
+          "required": false,
+          "description": "Source vertex IDs to select, any number; not with sectionIndex",
+          "items": "integer"
+        },
+        {
+          "name": "allowedBones",
+          "type": "array",
+          "required": true,
+          "description": "The only bones the selected vertices may stay weighted to",
+          "items": "string"
+        },
+        {
+          "name": "includeChildBones",
+          "type": "boolean",
+          "required": false,
+          "description": "Also allow every bone below each allowed bone (default false)"
+        },
+        {
+          "name": "removedWeight",
+          "type": "string",
+          "required": false,
+          "description": "Where weight on other bones goes: nearestAncestor, the closest allowed bone up the hierarchy (default), or proportional, spread over the vertex's remaining allowed weights",
+          "enum": [
+            "nearestAncestor",
+            "proportional"
+          ]
+        },
+        {
+          "name": "boneGroups",
+          "type": "array",
+          "required": false,
+          "description": "Named bone sets to total, such as arms, at most 64",
+          "items": "object",
+          "fields": [
+            {
+              "name": "name",
+              "type": "string",
+              "required": true,
+              "description": "Group name, unique"
+            },
+            {
+              "name": "bones",
+              "type": "array",
+              "required": true,
+              "description": "Bones in the group",
+              "items": "string"
+            },
+            {
+              "name": "includeChildBones",
+              "type": "boolean",
+              "required": false,
+              "description": "Also count every bone below each named bone (default false)"
+            }
+          ]
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "Source LOD (default 0); generated LODs without source geometry are refused"
+        },
+        {
+          "name": "profileName",
+          "type": "string",
+          "required": false,
+          "description": "Existing skin-weight profile; omit or pass 'default' for the default profile"
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Report how many vertices would change and the current shares without writing",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh after the rebuild (default true)",
+          "default": true
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "sectionIndex"
+            ],
+            [
+              "vertexIds"
+            ]
+          ]
         }
       ]
     },
@@ -41390,6 +44092,54 @@
         }
       ]
     },
+    "set_actor_tick": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": false,
+          "description": "Actor editor label"
+        },
+        {
+          "name": "actorPath",
+          "type": "string",
+          "required": false,
+          "description": "Full actor object path"
+        },
+        {
+          "name": "startWithTickEnabled",
+          "type": "boolean",
+          "required": false,
+          "description": "Whether this placed actor starts play with tick on"
+        },
+        {
+          "name": "tickInterval",
+          "type": "number",
+          "required": false,
+          "description": "Seconds between ticks, 0 for every frame"
+        },
+        {
+          "name": "includeComponents",
+          "type": "boolean",
+          "required": false,
+          "description": "Apply the same settings to every component that can tick (default false)"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "actorLabel"
+            ],
+            [
+              "actorPath"
+            ]
+          ]
+        }
+      ]
+    },
     "set_actor_tick_settings": {
       "category": "blueprint",
       "params": [
@@ -42329,6 +45079,172 @@
         }
       ]
     },
+    "set_cloth_weight_map": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "skeletalMeshPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "clothingAsset",
+          "type": "string",
+          "required": false,
+          "description": "Clothing asset by name (optional when the mesh has one)"
+        },
+        {
+          "name": "assetLodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "LOD inside the clothing asset (default 0)"
+        },
+        {
+          "name": "mapName",
+          "type": "string",
+          "required": true,
+          "description": "Weight map target: MaxDistance, BackstopDistance, BackstopRadius, AnimDriveStiffness, AnimDriveDamping, TetherEndsMask, or a Chaos target such as EdgeStiffness, Drag or Lift; an unknown name lists the valid ones"
+        },
+        {
+          "name": "fill",
+          "type": "number",
+          "required": false,
+          "description": "Set every vertex to this value first"
+        },
+        {
+          "name": "weights",
+          "type": "array",
+          "required": false,
+          "description": "One value per simulation vertex, in vertex order",
+          "items": "number"
+        },
+        {
+          "name": "vertexWeights",
+          "type": "array",
+          "required": false,
+          "description": "Values for chosen vertices",
+          "items": "object",
+          "fields": [
+            {
+              "name": "index",
+              "type": "integer",
+              "required": true,
+              "description": "Simulation vertex index"
+            },
+            {
+              "name": "value",
+              "type": "number",
+              "required": true,
+              "description": "Value for that vertex"
+            }
+          ]
+        },
+        {
+          "name": "regions",
+          "type": "array",
+          "required": false,
+          "description": "Regions applied in order after fill, weights and vertexWeights; a vertex must meet every selector a region gives",
+          "items": "object",
+          "fields": [
+            {
+              "name": "value",
+              "type": "number",
+              "required": true,
+              "description": "Value the region's vertices take"
+            },
+            {
+              "name": "falloff",
+              "type": "number",
+              "required": false,
+              "description": "Distance in cm over which the value blends into the existing one outside an axis, box or sphere boundary (default 0, a hard edge)",
+              "minimum": 0
+            },
+            {
+              "name": "bones",
+              "type": "array",
+              "required": false,
+              "description": "Vertices skinned to these bones",
+              "items": "string"
+            },
+            {
+              "name": "minWeight",
+              "type": "number",
+              "required": false,
+              "description": "With bones: the summed skin weight on them a vertex needs (default 0.5)",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "name": "axis",
+              "type": "string",
+              "required": false,
+              "description": "Component-space axis for above and below",
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            },
+            {
+              "name": "above",
+              "type": "number",
+              "required": false,
+              "description": "With axis: vertices at or above this coordinate"
+            },
+            {
+              "name": "below",
+              "type": "number",
+              "required": false,
+              "description": "With axis: vertices at or below this coordinate"
+            },
+            {
+              "name": "boxMin",
+              "type": "array",
+              "required": false,
+              "description": "Component-space box corner [x, y, z], with boxMax",
+              "items": "number"
+            },
+            {
+              "name": "boxMax",
+              "type": "array",
+              "required": false,
+              "description": "Component-space box corner [x, y, z], with boxMin",
+              "items": "number"
+            },
+            {
+              "name": "center",
+              "type": "array",
+              "required": false,
+              "description": "Component-space sphere centre [x, y, z], with radius",
+              "items": "number"
+            },
+            {
+              "name": "nearBone",
+              "type": "string",
+              "required": false,
+              "description": "Sphere centred on this bone's reference pose, with radius"
+            },
+            {
+              "name": "nearSocket",
+              "type": "string",
+              "required": false,
+              "description": "Sphere centred on this socket, with radius"
+            },
+            {
+              "name": "radius",
+              "type": "number",
+              "required": false,
+              "description": "Sphere radius in cm, with center, nearBone or nearSocket",
+              "minimum": 0
+            }
+          ]
+        }
+      ]
+    },
     "set_collection_parameter": {
       "category": "material",
       "params": [
@@ -42830,6 +45746,76 @@
       ],
       "contractExempt": "writes an INI file under the project's Config folder"
     },
+    "set_control_rig_hierarchy_from_asset": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Control Rig Blueprint asset path",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "sourceAsset",
+          "type": "string",
+          "required": true,
+          "description": "Skeleton or SkeletalMesh whose bones are imported"
+        },
+        {
+          "name": "replaceExisting",
+          "type": "boolean",
+          "required": false,
+          "description": "Replace bones that already exist with the source's (default true)"
+        },
+        {
+          "name": "removeObsolete",
+          "type": "boolean",
+          "required": false,
+          "description": "Remove bones the source skeleton does not have (default true)"
+        },
+        {
+          "name": "clearBones",
+          "type": "boolean",
+          "required": false,
+          "description": "Remove every bone first, then import (default false)"
+        }
+      ]
+    },
+    "set_control_rig_pin_default": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Control Rig Blueprint asset path",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "RigVM graph holding the pin (default the main rig graph)"
+        },
+        {
+          "name": "pinPath",
+          "type": "string",
+          "required": true,
+          "description": "Node.Pin or Node.Pin.SubPin, as read_control_rig_graph reports pinPath"
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "required": true,
+          "description": "New default as export text, e.g. '(Type=Bone,Name=\"spine_01\")', or a number or boolean"
+        }
+      ]
+    },
     "set_control_rig_preview_mesh": {
       "category": "animation",
       "params": [
@@ -42956,14 +45942,38 @@
         {
           "name": "expressionIndex",
           "type": "number",
-          "required": true,
+          "required": false,
           "description": "Node position in the graph's expression list, as list_expressions reports it"
+        },
+        {
+          "name": "nodeDescription",
+          "type": "string",
+          "required": false,
+          "description": "Find the Custom node by its Description instead of expressionIndex; must match exactly one Custom node (#2150)"
         },
         {
           "name": "code",
           "type": "string",
           "required": false,
           "description": "HLSL code body (#617)"
+        },
+        {
+          "name": "codeFile",
+          "type": "string",
+          "required": false,
+          "description": "Read the HLSL code from this file instead of code: an absolute path or one relative to the project folder (#2150)"
+        },
+        {
+          "name": "stripLeadingCommentLines",
+          "type": "boolean",
+          "required": false,
+          "description": "With codeFile, drop the file's leading // comment lines (default false)"
+        },
+        {
+          "name": "headerLine",
+          "type": "string",
+          "required": false,
+          "description": "With codeFile, a line written above the file's code, such as // Source: M_Sky.hlsl"
         },
         {
           "name": "inputs",
@@ -43019,6 +46029,66 @@
             ],
             [
               "functionPath"
+            ]
+          ]
+        },
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "expressionIndex"
+            ],
+            [
+              "nodeDescription"
+            ]
+          ]
+        }
+      ]
+    },
+    "set_custom_primitive_data": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": false,
+          "description": "Actor editor label"
+        },
+        {
+          "name": "actorPath",
+          "type": "string",
+          "required": false,
+          "description": "Full actor object path"
+        },
+        {
+          "name": "componentName",
+          "type": "string",
+          "required": false,
+          "description": "Primitive component to write; default the actor's root primitive"
+        },
+        {
+          "name": "index",
+          "type": "integer",
+          "required": true,
+          "description": "First Custom Primitive Data slot to write, 0 to 255"
+        },
+        {
+          "name": "values",
+          "type": "array",
+          "required": true,
+          "description": "Floats written from index on; one element writes one slot",
+          "items": "number"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "actorLabel"
+            ],
+            [
+              "actorPath"
             ]
           ]
         }
@@ -43256,6 +46326,26 @@
           "required": false,
           "description": "Exact actor editor labels",
           "items": "string"
+        },
+        {
+          "name": "actorPaths",
+          "type": "array",
+          "required": false,
+          "description": "Exact actor object paths",
+          "items": "string"
+        },
+        {
+          "name": "tags",
+          "type": "array",
+          "required": false,
+          "description": "Actors carrying any of these actor tags",
+          "items": "string"
+        },
+        {
+          "name": "tagPrefix",
+          "type": "string",
+          "required": false,
+          "description": "Actors carrying a tag that starts with this text (case-sensitive)"
         },
         {
           "name": "all",
@@ -43769,6 +46859,95 @@
         }
       ],
       "contractExempt": "toggles game view on a live level viewport"
+    },
+    "set_geometry_cache_component": {
+      "category": "level",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": false,
+          "description": "Actor editor label"
+        },
+        {
+          "name": "actorPath",
+          "type": "string",
+          "required": false,
+          "description": "Full actor object path"
+        },
+        {
+          "name": "componentName",
+          "type": "string",
+          "required": false,
+          "description": "GeometryCacheComponent to set when the actor has more than one"
+        },
+        {
+          "name": "geometryCachePath",
+          "type": "string",
+          "required": true,
+          "description": "GeometryCache asset, or none to clear it"
+        },
+        {
+          "name": "looping",
+          "type": "boolean",
+          "required": false,
+          "description": "Loop playback"
+        },
+        {
+          "name": "playbackSpeed",
+          "type": "number",
+          "required": false,
+          "description": "Playback speed multiplier"
+        },
+        {
+          "name": "startTimeOffset",
+          "type": "number",
+          "required": false,
+          "description": "Seconds into the cache playback starts from"
+        },
+        {
+          "name": "playing",
+          "type": "boolean",
+          "required": false,
+          "description": "Start (true) or stop (false) playback"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "actorLabel"
+            ],
+            [
+              "actorPath"
+            ]
+          ]
+        }
+      ]
+    },
+    "set_geometry_cache_materials": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "GeometryCache asset path"
+        },
+        {
+          "name": "materials",
+          "type": "any",
+          "required": true,
+          "description": "Material paths by slot index ([path, null, path]) or an object of slot name or index to material path"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the asset (default true)"
+        }
+      ]
     },
     "set_hlod_setup_layers": {
       "category": "level",
@@ -44363,7 +47542,7 @@
           "name": "rotation",
           "type": "rotator",
           "required": false,
-          "description": "DirectionalLight sun angle"
+          "description": "Light actor rotation (a DirectionalLight's sun angle), stored as given"
         },
         {
           "name": "mobility",
@@ -44901,11 +48080,53 @@
         {
           "name": "materialDomain",
           "type": "string",
-          "required": true,
-          "description": "Material domain: Surface, DeferredDecal, LightFunction, Volume, PostProcess, UI, RuntimeVirtualTexture",
+          "required": false,
+          "description": "Material domain: Surface, DeferredDecal, LightFunction, Volume, PostProcess, UI, RuntimeVirtualTexture. Required unless a post-process setting is given",
           "aliases": [
             "domain"
           ]
+        },
+        {
+          "name": "blendableLocation",
+          "type": "string",
+          "required": false,
+          "description": "Post-process: where the material applies, e.g. SceneColorBeforeDOF, SceneColorAfterTonemapping (BL_ prefix optional)"
+        },
+        {
+          "name": "blendablePriority",
+          "type": "integer",
+          "required": false,
+          "description": "Post-process: order among materials at the same location"
+        },
+        {
+          "name": "isBlendable",
+          "type": "boolean",
+          "required": false,
+          "description": "Post-process: blend with other post-process volumes"
+        },
+        {
+          "name": "blendableOutputAlpha",
+          "type": "boolean",
+          "required": false,
+          "description": "Post-process: output alpha"
+        },
+        {
+          "name": "enableStencilTest",
+          "type": "boolean",
+          "required": false,
+          "description": "Post-process: run only where the custom stencil passes"
+        },
+        {
+          "name": "stencilCompare",
+          "type": "string",
+          "required": false,
+          "description": "Post-process stencil compare, e.g. Equal, Less, GreaterEqual (MSC_ prefix optional)"
+        },
+        {
+          "name": "stencilRefValue",
+          "type": "integer",
+          "required": false,
+          "description": "Post-process stencil reference value, 0-255"
         }
       ]
     },
@@ -45552,6 +48773,62 @@
         }
       ]
     },
+    "set_niagara_curve_data_interface": {
+      "category": "niagara",
+      "params": [
+        {
+          "name": "systemPath",
+          "type": "string",
+          "required": true,
+          "description": "NiagaraSystem asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "emitterName",
+          "type": "string",
+          "required": false,
+          "description": "Emitter handle name. Omit to address the emitter by emitterIndex"
+        },
+        {
+          "name": "dataInterfacePath",
+          "type": "string",
+          "required": false,
+          "description": "Exact object path of the data interface, as read_niagara_curve_data_interfaces lists it"
+        },
+        {
+          "name": "nameContains",
+          "type": "string",
+          "required": false,
+          "description": "Case-insensitive substring over the data interface's object name; must match one source data interface unless all=true"
+        },
+        {
+          "name": "curves",
+          "type": "object",
+          "required": true,
+          "description": "Curve name or channel (r g b a, x y z w, value) to [{time, value, interp: linear|constant|cubic}]; each listed curve's keys are replaced"
+        },
+        {
+          "name": "all",
+          "type": "boolean",
+          "required": false,
+          "description": "Write every source data interface that matches (default false)"
+        },
+        {
+          "name": "compile",
+          "type": "boolean",
+          "required": false,
+          "description": "Recompile the system so the change renders (default true)"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the system (default true)"
+        }
+      ]
+    },
     "set_niagara_custom_hlsl": {
       "category": "niagara",
       "params": [
@@ -45753,6 +49030,75 @@
           "type": "string",
           "required": false,
           "description": "ParticleSpawn|ParticleUpdate|EmitterSpawn|EmitterUpdate|all (default all)"
+        }
+      ]
+    },
+    "set_niagara_module_input_link": {
+      "category": "niagara",
+      "params": [
+        {
+          "name": "systemPath",
+          "type": "string",
+          "required": true,
+          "description": "NiagaraSystem asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "stackContext",
+          "type": "string",
+          "required": true,
+          "description": "ParticleSpawn|ParticleUpdate|EmitterSpawn|EmitterUpdate"
+        },
+        {
+          "name": "moduleName",
+          "type": "string",
+          "required": true,
+          "description": "Name of the module function call node"
+        },
+        {
+          "name": "inputName",
+          "type": "string",
+          "required": true,
+          "description": "Module input pin name"
+        },
+        {
+          "name": "linkTo",
+          "type": "string",
+          "required": false,
+          "description": "Parameter to read the input from, e.g. User.Tint or Particles.NormalizedAge"
+        },
+        {
+          "name": "hlslExpression",
+          "type": "string",
+          "required": false,
+          "description": "Inline HLSL expression whose value the input takes, e.g. Particles.NormalizedAge * 2"
+        },
+        {
+          "name": "emitterName",
+          "type": "string",
+          "required": false,
+          "description": "Emitter handle name. Omit to address the emitter by emitterIndex"
+        },
+        {
+          "name": "emitterIndex",
+          "type": "number",
+          "required": false,
+          "description": "Emitter handle index, used when emitterName is omitted"
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "linkTo"
+            ],
+            [
+              "hlslExpression"
+            ]
+          ]
         }
       ]
     },
@@ -46547,6 +49893,254 @@
         }
       ]
     },
+    "set_physics_asset_body_shapes": {
+      "category": "animation",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to edit",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "bodyShapes",
+          "type": "array",
+          "required": true,
+          "description": "Bodies to edit, at most 256, one entry per bone; this is how the rollback replays",
+          "items": "object",
+          "fields": [
+            {
+              "name": "boneName",
+              "type": "string",
+              "required": true,
+              "description": "Bone whose body to edit"
+            },
+            {
+              "name": "mode",
+              "type": "string",
+              "required": false,
+              "description": "replace (default): each shape list given replaces that kind on the body and kinds not given are kept; append: the shapes are added after the existing ones",
+              "enum": [
+                "replace",
+                "append"
+              ]
+            },
+            {
+              "name": "sphyls",
+              "type": "array",
+              "required": false,
+              "description": "Capsules, at most 64, in bone space; length is the cylinder between the two hemispheres",
+              "items": "object",
+              "fields": [
+                {
+                  "name": "center",
+                  "type": "vec3",
+                  "required": false,
+                  "description": "Centre in bone space, default zero"
+                },
+                {
+                  "name": "rotation",
+                  "type": "rotator",
+                  "required": false,
+                  "description": "Rotation in bone space, default zero (the capsule axis is Z)"
+                },
+                {
+                  "name": "radius",
+                  "type": "number",
+                  "required": true,
+                  "description": "Radius, greater than 0",
+                  "minimum": 0
+                },
+                {
+                  "name": "length",
+                  "type": "number",
+                  "required": true,
+                  "description": "Cylinder length, 0 or more",
+                  "minimum": 0
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "required": false,
+                  "description": "Shape name, default none"
+                },
+                {
+                  "name": "collisionEnabled",
+                  "type": "string",
+                  "required": false,
+                  "description": "Per-shape collision, default QueryAndPhysics",
+                  "enum": [
+                    "NoCollision",
+                    "QueryOnly",
+                    "PhysicsOnly",
+                    "QueryAndPhysics",
+                    "ProbeOnly",
+                    "QueryAndProbe"
+                  ]
+                },
+                {
+                  "name": "contributeToMass",
+                  "type": "boolean",
+                  "required": false,
+                  "description": "Whether the shape counts toward the body's mass, default true"
+                },
+                {
+                  "name": "restOffset",
+                  "type": "number",
+                  "required": false,
+                  "description": "Contact rest offset, default 0"
+                }
+              ]
+            },
+            {
+              "name": "spheres",
+              "type": "array",
+              "required": false,
+              "description": "Spheres, at most 64, in bone space",
+              "items": "object",
+              "fields": [
+                {
+                  "name": "center",
+                  "type": "vec3",
+                  "required": false,
+                  "description": "Centre in bone space, default zero"
+                },
+                {
+                  "name": "radius",
+                  "type": "number",
+                  "required": true,
+                  "description": "Radius, greater than 0",
+                  "minimum": 0
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "required": false,
+                  "description": "Shape name, default none"
+                },
+                {
+                  "name": "collisionEnabled",
+                  "type": "string",
+                  "required": false,
+                  "description": "Per-shape collision, default QueryAndPhysics",
+                  "enum": [
+                    "NoCollision",
+                    "QueryOnly",
+                    "PhysicsOnly",
+                    "QueryAndPhysics",
+                    "ProbeOnly",
+                    "QueryAndProbe"
+                  ]
+                },
+                {
+                  "name": "contributeToMass",
+                  "type": "boolean",
+                  "required": false,
+                  "description": "Whether the shape counts toward the body's mass, default true"
+                },
+                {
+                  "name": "restOffset",
+                  "type": "number",
+                  "required": false,
+                  "description": "Contact rest offset, default 0"
+                }
+              ]
+            },
+            {
+              "name": "boxes",
+              "type": "array",
+              "required": false,
+              "description": "Boxes, at most 64, in bone space; x, y and z are full extents",
+              "items": "object",
+              "fields": [
+                {
+                  "name": "center",
+                  "type": "vec3",
+                  "required": false,
+                  "description": "Centre in bone space, default zero"
+                },
+                {
+                  "name": "rotation",
+                  "type": "rotator",
+                  "required": false,
+                  "description": "Rotation in bone space, default zero"
+                },
+                {
+                  "name": "x",
+                  "type": "number",
+                  "required": true,
+                  "description": "Full extent along X, greater than 0",
+                  "minimum": 0
+                },
+                {
+                  "name": "y",
+                  "type": "number",
+                  "required": true,
+                  "description": "Full extent along Y, greater than 0",
+                  "minimum": 0
+                },
+                {
+                  "name": "z",
+                  "type": "number",
+                  "required": true,
+                  "description": "Full extent along Z, greater than 0",
+                  "minimum": 0
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "required": false,
+                  "description": "Shape name, default none"
+                },
+                {
+                  "name": "collisionEnabled",
+                  "type": "string",
+                  "required": false,
+                  "description": "Per-shape collision, default QueryAndPhysics",
+                  "enum": [
+                    "NoCollision",
+                    "QueryOnly",
+                    "PhysicsOnly",
+                    "QueryAndPhysics",
+                    "ProbeOnly",
+                    "QueryAndProbe"
+                  ]
+                },
+                {
+                  "name": "contributeToMass",
+                  "type": "boolean",
+                  "required": false,
+                  "description": "Whether the shape counts toward the body's mass, default true"
+                },
+                {
+                  "name": "restOffset",
+                  "type": "number",
+                  "required": false,
+                  "description": "Contact rest offset, default 0"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dryRun",
+          "type": "boolean",
+          "required": false,
+          "description": "Validate and report the shapes each body would get without changing anything (default false)",
+          "default": false
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the asset after the edit (default true)",
+          "default": true
+        }
+      ]
+    },
     "set_physics_asset_constraint_limits": {
       "category": "animation",
       "params": [
@@ -46896,8 +50490,14 @@
           "name": "playerMappableKeySettings",
           "type": "object",
           "required": false,
-          "description": "Per-mapping reflected settings fields; null clears the override subobject",
+          "description": "Reflected settings fields, including a settingsClass subclass's own; null clears a per-mapping override subobject",
           "nullable": true
+        },
+        {
+          "name": "settingsClass",
+          "type": "string",
+          "required": false,
+          "description": "UPlayerMappableKeySettings subclass to instance, by class path (/Script/Module.Class, a Blueprint's _C path) or name; a different class replaces the subobject, keeping the fields both share"
         },
         {
           "name": "dryRun",
@@ -47737,7 +51337,7 @@
           "name": "keyframes",
           "type": "array",
           "required": true,
-          "description": "Keys to add, as [{seconds, value, interpolation?}]",
+          "description": "Keys to add, as [{seconds | frame | tick, value, interpolation?}]; frame is read at the display rate. A key with no time is refused",
           "items": "object"
         },
         {
@@ -47856,6 +51456,62 @@
           "required": true,
           "description": "Slot assignments: [{slotName? | slotIndex?, materialPath}]",
           "items": "object"
+        }
+      ]
+    },
+    "set_skeletal_mesh_build_settings": {
+      "category": "asset",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "SkeletalMesh asset path"
+        },
+        {
+          "name": "settings",
+          "type": "object",
+          "required": false,
+          "description": "Build settings to write by FSkeletalMeshBuildSettings name, with or without the b prefix: bRecomputeNormals, bRecomputeTangents, bUseMikkTSpace, bComputeWeightedNormals, bRemoveDegenerates, thresholdPosition and the rest read_skeletal_mesh_build_settings lists"
+        },
+        {
+          "name": "lodSettings",
+          "type": "array",
+          "required": false,
+          "description": "Per-LOD settings instead: [{lodIndex, settings}]; not with settings",
+          "items": "object"
+        },
+        {
+          "name": "lodIndex",
+          "type": "integer",
+          "required": false,
+          "description": "LOD to target (default 0); not with allLods"
+        },
+        {
+          "name": "allLods",
+          "type": "boolean",
+          "required": false,
+          "description": "Target every LOD instead of one; not with lodIndex"
+        },
+        {
+          "name": "save",
+          "type": "boolean",
+          "required": false,
+          "description": "Save the mesh (default true)",
+          "default": true
+        }
+      ],
+      "choices": [
+        {
+          "mode": "exactlyOne",
+          "branches": [
+            [
+              "settings"
+            ],
+            [
+              "lodSettings"
+            ]
+          ]
         }
       ]
     },
@@ -49581,6 +53237,18 @@
           "type": "number",
           "required": false,
           "description": "Orthographic zoom, within the engine's own limits"
+        },
+        {
+          "name": "gameView",
+          "type": "boolean",
+          "required": false,
+          "description": "Game view on or off: hides editor-only sprites, icons and selection, as G does"
+        },
+        {
+          "name": "showFlags",
+          "type": "object",
+          "required": false,
+          "description": "Show flag name to true or false, such as {\"Fog\": false, \"Bloom\": false}; names as the ShowFlag.<Name> console variables spell them"
         }
       ]
     },
@@ -50279,6 +53947,61 @@
         }
       ]
     },
+    "snapshot_actor_hierarchy": {
+      "category": "editor",
+      "params": [
+        {
+          "name": "actorLabel",
+          "type": "string",
+          "required": false,
+          "description": "Actor editor label. Labels are not unique, so a label naming several actors is refused; pass actorPath then"
+        },
+        {
+          "name": "actorPath",
+          "type": "string",
+          "required": false,
+          "description": "Full actor object path, the unambiguous selector; wins over actorLabel"
+        },
+        {
+          "name": "componentName",
+          "type": "string",
+          "required": false,
+          "description": "SkeletalMeshComponent whose bones are read; omit for the first one"
+        },
+        {
+          "name": "bones",
+          "type": "array",
+          "required": false,
+          "description": "Bone or socket names; omit for every bone (up to 300)",
+          "items": "string"
+        },
+        {
+          "name": "includeChildActors",
+          "type": "boolean",
+          "required": false,
+          "description": "List each ChildActorComponent with its attach socket, child actor and distance to the socket (default true)"
+        },
+        {
+          "name": "includeCollision",
+          "type": "boolean",
+          "required": false,
+          "description": "Collision of every primitive on the actor and its child actors (default true)"
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "World scope: editor | pie | auto. Each action names its own default"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "PIE world to target: 0 = server/primary, 1..N = clients. See list_pie_instances",
+          "minimum": 0
+        }
+      ]
+    },
     "soundcue_add_node": {
       "category": "audio",
       "params": [
@@ -50450,6 +54173,32 @@
           "type": "string",
           "required": true,
           "description": "Node to remove"
+        }
+      ]
+    },
+    "soundcue_set_node_properties": {
+      "category": "audio",
+      "params": [
+        {
+          "name": "cuePath",
+          "type": "string",
+          "required": true,
+          "description": "SoundCue asset path",
+          "aliases": [
+            "assetPath"
+          ]
+        },
+        {
+          "name": "nodeId",
+          "type": "string",
+          "required": true,
+          "description": "Node to edit, by the nodeId soundcue_get_graph reports"
+        },
+        {
+          "name": "properties",
+          "type": "object",
+          "required": true,
+          "description": "Fields to set, as {field: value}; dotted names reach into structs, and UE export text is accepted"
         }
       ]
     },
@@ -50969,6 +54718,72 @@
         }
       ]
     },
+    "spawn_decal": {
+      "category": "level",
+      "params": [
+        {
+          "name": "material",
+          "type": "string",
+          "required": true,
+          "description": "Decal material or material instance asset path"
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": false,
+          "description": "Actor label; an existing actor with this label is reported rather than duplicated"
+        },
+        {
+          "name": "onConflict",
+          "type": "string",
+          "required": false,
+          "description": "When the label or name is taken: skip (default) | error"
+        },
+        {
+          "name": "location",
+          "type": "vec3",
+          "required": false,
+          "description": "World location"
+        },
+        {
+          "name": "rotation",
+          "type": "rotator",
+          "required": false,
+          "description": "World rotation; the decal projects along its X axis (default pitch -90, straight down)"
+        },
+        {
+          "name": "decalSize",
+          "type": "vec3",
+          "required": false,
+          "description": "Half extents of the projection box: X is depth (default 128, 256, 256)"
+        },
+        {
+          "name": "sortOrder",
+          "type": "integer",
+          "required": false,
+          "description": "Draw order among overlapping decals; higher draws on top"
+        },
+        {
+          "name": "lifeSpan",
+          "type": "number",
+          "required": false,
+          "description": "Seconds before the decal fades out and is destroyed; world pie only (default 0, stays)"
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "World scope: editor (default) | pie"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "Which PIE world when world is pie: 0 = server or primary, 1..N = clients",
+          "minimum": 0
+        }
+      ]
+    },
     "spawn_grid": {
       "category": "level",
       "params": [
@@ -51429,6 +55244,53 @@
         }
       ]
     },
+    "split_pin": {
+      "category": "blueprint",
+      "params": [
+        {
+          "name": "assetPath",
+          "type": "string",
+          "required": true,
+          "description": "Blueprint asset path. Read and graph actions also accept a World/umap path, resolved to that map's level script Blueprint",
+          "aliases": [
+            "path"
+          ]
+        },
+        {
+          "name": "graphName",
+          "type": "string",
+          "required": false,
+          "description": "Graph name or the selector list_graphs reports (default EventGraph)"
+        },
+        {
+          "name": "graphSelector",
+          "type": "string",
+          "required": false,
+          "description": "The exact selector list_graphs reports, which separates two graphs sharing a name. Wins over graphName"
+        },
+        {
+          "name": "nodeId",
+          "type": "string",
+          "required": true,
+          "description": "Node GUID, as get_connections and find_nodes report it, or the node name",
+          "aliases": [
+            "nodeName"
+          ]
+        },
+        {
+          "name": "pinName",
+          "type": "string",
+          "required": true,
+          "description": "The struct pin to split, such as ReturnValue or InVector"
+        },
+        {
+          "name": "deferCompile",
+          "type": "boolean",
+          "required": false,
+          "description": "Skip this write's compile (default false) so a sequence of node writes compiles once, with blueprint(compile), at the end"
+        }
+      ]
+    },
     "stage_game_input": {
       "category": "editor",
       "params": [
@@ -51737,6 +55599,111 @@
         }
       ]
     },
+    "time_function_calls": {
+      "category": "editor",
+      "params": [
+        {
+          "name": "functionName",
+          "type": "string",
+          "required": true,
+          "description": "BlueprintCallable or Exec UFUNCTION to call on each actor (or on component)"
+        },
+        {
+          "name": "actorLabels",
+          "type": "array",
+          "required": false,
+          "description": "Actors to call it on",
+          "items": "string"
+        },
+        {
+          "name": "actorClass",
+          "type": "string",
+          "required": false,
+          "description": "Every actor of this class instead (up to maxActors)"
+        },
+        {
+          "name": "labelContains",
+          "type": "string",
+          "required": false,
+          "description": "Only actors whose label or name contains this"
+        },
+        {
+          "name": "component",
+          "type": "string",
+          "required": false,
+          "description": "Component subobject to call the function on instead of the actor"
+        },
+        {
+          "name": "args",
+          "type": "any",
+          "required": false,
+          "description": "Function arguments: an object mapping parameter name to value (a struct value takes a JSON object such as {X,Y,Z} or export text), an entry list [{name, value}], or a JSON string of either",
+          "forms": [
+            "argMap",
+            "stringList",
+            "argEntryList",
+            "string"
+          ]
+        },
+        {
+          "name": "actorArgs",
+          "type": "object",
+          "required": false,
+          "description": "UObject* parameter name -> actor label"
+        },
+        {
+          "name": "repeat",
+          "type": "integer",
+          "required": false,
+          "description": "Calls per actor (default 1, at most 1000)",
+          "minimum": 1
+        },
+        {
+          "name": "maxActors",
+          "type": "integer",
+          "required": false,
+          "description": "Most actors matched by actorClass or labelContains (default 100)",
+          "minimum": 1
+        },
+        {
+          "name": "readProperties",
+          "type": "array",
+          "required": false,
+          "description": "Actor properties to read back after the calls, as export text",
+          "items": "string"
+        },
+        {
+          "name": "world",
+          "type": "string",
+          "required": false,
+          "description": "editor (default) | pie | auto"
+        },
+        {
+          "name": "pieInstance",
+          "type": "integer",
+          "required": false,
+          "description": "PIE world to target: 0 = server/primary, 1..N = clients. See list_pie_instances",
+          "minimum": 0
+        }
+      ],
+      "choices": [
+        {
+          "mode": "atLeastOne",
+          "branches": [
+            [
+              "actorLabels"
+            ],
+            [
+              "actorClass"
+            ],
+            [
+              "labelContains"
+            ]
+          ]
+        }
+      ],
+      "contractExempt": "calls a UFUNCTION"
+    },
     "toggle_pcg_graph": {
       "category": "pcg",
       "params": [
@@ -51943,10 +55910,19 @@
           "description": "Rotation about the bone's origin, in space's axes (degrees)"
         },
         {
+          "name": "scaleFactor",
+          "type": "vec3",
+          "required": false,
+          "description": "Scale about the bone's origin along space's axes, a number for uniform or {x,y,z}; applied before rotation and translation. Requires moveBone=false",
+          "orTypes": [
+            "number"
+          ]
+        },
+        {
           "name": "space",
           "type": "string",
           "required": false,
-          "description": "Axes of translation and rotation: the bone's bind-pose frame (default) or the mesh's component space",
+          "description": "Axes of translation, rotation and scale: the bone's bind-pose frame (default) or the mesh's component space",
           "enum": [
             "bone",
             "component"
@@ -51957,6 +55933,12 @@
           "type": "boolean",
           "required": false,
           "description": "Move the bone's reference pose with its vertices (default true); false moves only the vertices"
+        },
+        {
+          "name": "allVertices",
+          "type": "boolean",
+          "required": false,
+          "description": "Move every vertex of the selected LODs at full weight, whatever it is skinned to (default false)"
         },
         {
           "name": "lods",
@@ -51989,6 +55971,9 @@
             ],
             [
               "rotation"
+            ],
+            [
+              "scaleFactor"
             ]
           ]
         }
@@ -52882,6 +56867,9 @@
     "acquire_lock": {
       "serverInternal": "the server's asset locks (src/dispatch/locking.ts) and asset(lock, unlock, unlock_all)"
     },
+    "add_niagara_user_parameter": {
+      "timeoutSeconds": 300
+    },
     "add_widget": {
       "timeoutSeconds": 120
     },
@@ -52912,11 +56900,17 @@
     "apply_mesh_simplify": {
       "timeoutSeconds": 300
     },
+    "asset_size_map": {
+      "timeoutSeconds": 600
+    },
     "audit_asset_hygiene": {
       "timeoutSeconds": 300
     },
     "audit_blueprint_dead_code": {
       "timeoutSeconds": 600
+    },
+    "audit_instance_ground_contact": {
+      "timeoutSeconds": 300
     },
     "audit_level_performance": {
       "timeoutSeconds": 300
@@ -52935,6 +56929,9 @@
     },
     "begin_editor_transaction": {
       "refusedInBatch": "a batch is already one transaction, and this would split or abort it; leave the batch to record the transaction"
+    },
+    "build_garment_proxy_section": {
+      "timeoutSeconds": 600
     },
     "build_hlod_actors": {
       "timeoutSeconds": 1800
@@ -52967,11 +56964,20 @@
       "servedOffGameThread": true,
       "serverInternal": "the server's bridge client (src/bridge)"
     },
+    "capture_physics_asset_bodies": {
+      "timeoutSeconds": 300
+    },
+    "check_physics_asset_fit": {
+      "timeoutSeconds": 300
+    },
     "checkpoint_diff_asset": {
       "timeoutSeconds": 300,
       "serverInternal": "the server's checkpoint service (src/checkpoints/service.ts)"
     },
     "checkpoint_diff_blueprint": {
+      "serverInternal": "the server's checkpoint service (src/checkpoints/service.ts)"
+    },
+    "checkpoint_export_nodes_t3d": {
       "serverInternal": "the server's checkpoint service (src/checkpoints/service.ts)"
     },
     "checkpoint_finish_restore": {
@@ -52991,6 +56997,9 @@
     },
     "close_window": {
       "modalSafe": true
+    },
+    "compare_rigs": {
+      "timeoutSeconds": 300
     },
     "compile_customizable_object": {
       "timeoutSeconds": 600
@@ -53019,6 +57028,15 @@
     "delete_world_partition_hlods": {
       "timeoutSeconds": 3600
     },
+    "derive_static_meshes": {
+      "timeoutSeconds": 600
+    },
+    "dump_bone_poses": {
+      "timeoutSeconds": 600
+    },
+    "dump_sequence_keys": {
+      "timeoutSeconds": 600
+    },
     "end_editor_transaction": {
       "refusedInBatch": "a batch is already one transaction, and this would split or abort it; leave the batch to record the transaction"
     },
@@ -53037,6 +57055,9 @@
     },
     "export_landscape_heightmap": {
       "timeoutSeconds": 300
+    },
+    "fit_rigged_mesh_to_skeleton": {
+      "timeoutSeconds": 600
     },
     "fix_asset_hygiene": {
       "timeoutSeconds": 300
@@ -53114,6 +57135,12 @@
     "load_region": {
       "timeoutSeconds": 300
     },
+    "measure_section_layers": {
+      "timeoutSeconds": 300
+    },
+    "measure_section_penetration": {
+      "timeoutSeconds": 300
+    },
     "merge_landscape_edit_layers": {
       "timeoutSeconds": 300
     },
@@ -53141,6 +57168,9 @@
     "mrq_render": {
       "timeoutSeconds": 1800
     },
+    "offset_section_outward": {
+      "timeoutSeconds": 600
+    },
     "paint_landscape_layer": {
       "timeoutSeconds": 120
     },
@@ -53162,6 +57192,9 @@
     "read_skeletal_mesh_vertices": {
       "timeoutSeconds": 300
     },
+    "read_skeletal_mesh_weight_report": {
+      "timeoutSeconds": 300
+    },
     "rebuild_water_zone": {
       "timeoutSeconds": 120
     },
@@ -53174,6 +57207,9 @@
     "refresh_landscape_physical_material_collision": {
       "timeoutSeconds": 600
     },
+    "regenerate_skeletal_lods": {
+      "timeoutSeconds": 600
+    },
     "release_lock": {
       "serverInternal": "the server's asset locks (src/dispatch/locking.ts) and asset(lock, unlock, unlock_all)"
     },
@@ -53183,6 +57219,12 @@
     "remove_components_by_class": {
       "timeoutSeconds": 300
     },
+    "remove_niagara_user_parameter": {
+      "timeoutSeconds": 300
+    },
+    "remove_skeletal_mesh_section": {
+      "timeoutSeconds": 600
+    },
     "remove_widget": {
       "timeoutSeconds": 120
     },
@@ -53191,6 +57233,9 @@
     },
     "render_mesh_studio": {
       "timeoutSeconds": 600
+    },
+    "render_pose": {
+      "timeoutSeconds": 300
     },
     "render_sequence_frames": {
       "timeoutSeconds": 600
@@ -53204,8 +57249,14 @@
     "respond_to_dialog": {
       "modalSafe": true
     },
+    "restore_skeletal_mesh_snapshot": {
+      "timeoutSeconds": 600
+    },
     "restore_texture_import": {
       "timeoutSeconds": 120
+    },
+    "restrict_skeletal_mesh_influences": {
+      "timeoutSeconds": 600
     },
     "run_automation_tests": {
       "timeoutSeconds": 300
@@ -53252,6 +57303,12 @@
     "set_mesh_simple_collision": {
       "timeoutSeconds": 300
     },
+    "set_niagara_curve_data_interface": {
+      "timeoutSeconds": 300
+    },
+    "set_skeletal_mesh_build_settings": {
+      "timeoutSeconds": 300
+    },
     "simulate_procedural_foliage": {
       "timeoutSeconds": 600
     },
@@ -53289,6 +57346,9 @@
       "timeoutSeconds": 90
     },
     "summarize_static_mesh_usage": {
+      "timeoutSeconds": 300
+    },
+    "time_function_calls": {
       "timeoutSeconds": 300
     },
     "transform_skinned_part": {

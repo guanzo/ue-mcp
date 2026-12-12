@@ -24,7 +24,7 @@ import { powershellEnv } from "./lib/powershell-env.mjs";
 import {
   KIND_FLAGS, EDITOR_PEAK_MB, KEEP_IN_SHARD, liveFiles, planFixedShards, poolQueue, poolWantsEditor, nextLaunch, nextBatch, POOL_EDITOR_WORK_MS, POOL_MIN_SHARE_MS, mirror, buildOutputFilter,
   timingFromReports, overBudget, runVerdict, slowest, headroomMB, editorFits, launchOrder, splitAtDeath, undeployedSources, deathOf, awaitEditorStartup,
-  trackedStageDir, sweepStaleTrackedStages, stageTrackedProject,
+  trackedStageDir, sweepStaleTrackedStages, stageTrackedProject, extraEditorMB,
 } from "./live-shards.mjs";
 
 const READY_TIMEOUT_S = 300;
@@ -289,12 +289,16 @@ async function stop(job, tsImport) {
   clearRestoreData(job.dir);
 }
 
-/** Memory the running editors have yet to take: all of a launching one's peak, the rest of a ready one's. */
+/**
+ * Memory the running editors have yet to take: all of a launching one's peak, the rest of a ready
+ * one's, and the peak of any editor the files it is running launch themselves (`extraMB`).
+ */
 function pendingMB(running) {
   let sum = 0;
   for (const job of running) {
     const peak = EDITOR_PEAK_MB[job.kind] ?? EDITOR_PEAK_MB.headless;
     sum += job.memoryAtReady ? Math.max(0, peak - (job.memoryAtReady.privateMB ?? peak)) : peak;
+    sum += job.extraMB ?? 0;
   }
   return sum;
 }
@@ -304,7 +308,7 @@ function pendingMB(running) {
  * later one waits until it fits beside the headroom and what the editors still
  * starting will take.
  *
- * @param {{ repoRoot: string, headless?: number|null, render: number, interactive: number, scm: number,
+ * @param {{ repoRoot: string, headless?: number|null, maxEditors?: number|null, render: number, interactive: number, scm: number,
  *   files?: string[]|null, kinds?: string[]|null, onlyShard?: string|null, stagedBuild?: boolean,
  *   recordTiming: boolean, exeKind: "editor"|"cmd" }} opts
  */
@@ -342,6 +346,7 @@ export async function runSharded(opts) {
   if (opts.files?.length) entries = entries.filter((e) => opts.files.some((f) => e.file.includes(f)));
 
   if (opts.kinds?.length) entries = entries.filter((e) => opts.kinds.includes(e.kind));
+  const extraByFile = new Map(entries.filter((e) => e.extra).map((e) => [e.file, e.extra]));
 
   const memoryAtStart = { freeMB: freeMB(), totalMB: totalMB() };
   const maxHeadless = opts.headless ?? 8;
@@ -422,7 +427,18 @@ export async function runSharded(opts) {
   /** One vitest run on the job's editor. Returns the files it never reached when the editor died, else null. */
   const runFiles = async (job, files, batch) => {
     const t = Date.now();
-    const { code, report, fileTimes: times } = await runVitest(job, repoRoot, files, batch);
+    // A file that has ue-mcp launch an editor of its own holds that editor's memory back from the
+    // launcher while its batch runs, so no shard starts into the room it needs.
+    job.extraMB = extraEditorMB(files, extraByFile);
+    if (job.extraMB > 0) say(`  ${job.name}: holding ${job.extraMB} MB back for the editor its files launch`);
+    let ran;
+    try {
+      ran = await runVitest(job, repoRoot, files, batch);
+    } finally {
+      job.extraMB = 0;
+      nudge();
+    }
+    const { code, report, fileTimes: times } = ran;
     Object.assign(fileTimes, times);
     job.testsS = (job.testsS ?? 0) + (Date.now() - t) / 1000;
     job.memoryAtEnd = processMemoryMB(job.pid) ?? job.memoryAtEnd;
@@ -502,7 +518,8 @@ export async function runSharded(opts) {
       // On a machine with room for two editors, fixed shards first left the pool waiting until they were done.
       const { kind, poolFirst, done } = nextLaunch({ wantPool, poolEditors: poolEditors.size, fixedKind: fixedQueue[0]?.kind ?? null, running: running.size });
       if (done) break;
-      if (!kind) {
+      // --max-editors caps every kind together, for a machine whose memory reading runs ahead of what it can hold.
+      if (!kind || (opts.maxEditors && running.size >= opts.maxEditors)) {
         await nap();
         continue;
       }

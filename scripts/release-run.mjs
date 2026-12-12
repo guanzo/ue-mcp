@@ -45,6 +45,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendTimingRun } from "./lib/release-timing.mjs";
+import { waitForChecks } from "./lib/ci-wait.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -98,7 +99,7 @@ if (!rehearsal) {
   fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   sh(npm, ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { shell: process.platform === "win32" });
   sh(npm, ["run", "generate:metadata"], { shell: process.platform === "win32", stdio: ["ignore", "ignore", "inherit"] });
-  git("add", "-A", "package.json", "package-lock.json", "plugin/", "src/", "docs/", ".agents/README.md", "README.md");
+  git("add", "-A", "package.json", "package-lock.json", "server.json", "plugin/", "src/", "docs/", ".agents/README.md", "README.md");
   git("commit", "-m", `chore(release): ${version}`);
 }
 
@@ -181,13 +182,25 @@ const published = rehearsal ? Promise.resolve({ pr: null }) : task("publish-prep
   return { pr };
 });
 
-// gh pr checks fails while GitHub has not registered any check yet, so wait for the first one.
+// gh pr checks fails while GitHub has not registered any check yet, so wait for the first one,
+// as long as the other lanes take, reopening the pull request once if CI never starts (#2199).
 const ciGreen = async () => {
   if (rehearsal) return true;
   const prep = await published;
   if (!prep) return false;
-  for (let i = 0; i < 60 && !(await tryAsync("gh", ["pr", "checks", prep.pr, "--json", "name", "--jq", ".[0].name"])); i++) {
-    await new Promise((r) => setTimeout(r, 3000));
+  const appeared = await waitForChecks({
+    hasChecks: async () => !!(await tryAsync("gh", ["pr", "checks", prep.pr, "--json", "name", "--jq", ".[0].name"])),
+    retrigger: async () => {
+      await shAsync("gh", ["pr", "close", prep.pr]);
+      await shAsync("gh", ["pr", "reopen", prep.pr]);
+    },
+    log: (line) => console.log(`${stamp()} ci: ${line}`),
+  });
+  if (!appeared.ok) {
+    fs.writeFileSync(path.join(logDir, "ci.log"), `${appeared.reason}\n`);
+    console.log(`${stamp()} FAIL  ci: ${appeared.reason}`);
+    steps.push({ name: "ci", code: 1, startS: 0, durationS: (Date.now() - t0) / 1000 });
+    return false;
   }
   return run("ci", "gh", ["pr", "checks", prep.pr, "--watch", "--fail-fast"]);
 };
@@ -249,7 +262,7 @@ const editorSteps = [
 const editor = (async () => {
   if (!(await built)) return false;
   if (editorSteps.length === 0) return true;
-  if (!(await run("up", npm, ["run", "up"], { UE_MCP_PARAM_ECHO: "1" }))) {
+  if (!(await run("up", npm, ["run", "up"], { UE_MCP_PARAM_ECHO: "1", UE_MCP_UP_WINDOW: "offscreen" }))) {
     await run("down", node, ["scripts/stop-editor.mjs"]);
     return false;
   }

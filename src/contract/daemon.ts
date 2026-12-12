@@ -18,9 +18,9 @@
 // ── Versions and the compatibility rule ───────────────────────────
 
 /** Version of the daemon's HTTP API, event stream and shim protocol. Bump on a breaking change. */
-export const DAEMON_API_VERSION = 1;
+export const DAEMON_API_VERSION = 2;
 
-export const EXTENSION_API_VERSION = 3;
+export const EXTENSION_API_VERSION = 4;
 
 /**
  * The oldest extension API this daemon still serves. Versions up to EXTENSION_API_VERSION
@@ -78,6 +78,11 @@ export const DAEMON_FEATURES = [
   "tools.categories",
   "leases",
   "dialogs.native",
+  "events.pie",
+  "install.engineMismatch",
+  "editor.consent",
+  "hub",
+  "plugins.ui",
 ] as const;
 
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
@@ -88,6 +93,12 @@ export const DAEMON_FEATURES_BEYOND_ROUTES: { readonly [F in DaemonFeature]?: st
     "GET /v1/install carries plugin.pendingBuild, a source bridge deployed and not built yet, which the next start through ue-mcp builds first",
   "ui.scopedKeys": "a bundle named for a loaded extension is installed and served only when signed by a key that extension trusted",
   "flows.stepApproval": "POST /v1/flows/<name>/run takes `stepApproval: { approver, token }`",
+  "events.pie":
+    "GET /v1/events carries pie.started, pie.ended, pie.paused and pie.resumed whenever a Play session changes, however it was started, and the current state once each time an editor attaches",
+  "install.engineMismatch":
+    "GET /v1/install reports the problem bridge_engine_mismatch, with action `rebuild` and engineMismatch naming the BuildIds, when the bridge or the project's UE_MCP_Studio plugin is built for another engine build, their module manifests disagree, or the install marker names another release than the descriptor",
+  "editor.consent":
+    "POST /v1/editor/{stop,restart,rebuild} answers 409 { error, request: EditorDisruptionRequest } while other sessions using the editor have not agreed, and takes { requestId?, force?, requester?, reason? }; GET /v1/events carries disruption.requested, disruption.updated and disruption.hold",
 };
 
 /** What the extension API offers beyond EXTENSION_API_VERSION, in the order `api.features` lists them. */
@@ -99,7 +110,6 @@ export const EXTENSION_FEATURES = [
   "checkpoints",
   "checkpoints.assetDiff",
   "events.dialog",
-  "events.script",
   "models.provider",
   "modes",
   "modes.playtest",
@@ -113,6 +123,10 @@ export const EXTENSION_FEATURES = [
   "flows.stepApproval",
   "dialogs.native",
   "permissions",
+  "events.pie",
+  "callAction.session",
+  "editor.consent",
+  "hub",
 ] as const;
 
 export type ExtensionFeature = (typeof EXTENSION_FEATURES)[number];
@@ -126,7 +140,6 @@ export const EXTENSION_FEATURE_MEMBERS: { readonly [F in ExtensionFeature]: keyo
   checkpoints: "checkpoints",
   "checkpoints.assetDiff": "checkpoints",
   "events.dialog": "events",
-  "events.script": "events",
   "models.provider": "models",
   modes: "modes",
   "modes.playtest": "modes",
@@ -140,6 +153,10 @@ export const EXTENSION_FEATURE_MEMBERS: { readonly [F in ExtensionFeature]: keyo
   "flows.stepApproval": "flows",
   "dialogs.native": "nativeDialogs",
   permissions: "registryAccount",
+  "events.pie": "events",
+  "callAction.session": "callAction",
+  "editor.consent": "editorOperation",
+  hub: "hub",
 };
 
 // ── Routes ────────────────────────────────────────────────────────
@@ -188,6 +205,15 @@ export const DAEMON_ROUTES = routeTable({
   "editor.stop": { method: "POST", path: "/v1/editor/stop", summary: "stop the editor" },
   "editor.restart": { method: "POST", path: "/v1/editor/restart", summary: "restart the editor, announced as restarting" },
   "editor.rebuild": { method: "POST", path: "/v1/editor/rebuild", feature: "editor.rebuild", summary: "stop the editor, build, and start it again only when the build passed; a failed step carries `reason`" },
+  "disruptions.list": { method: "GET", path: "/v1/disruptions", feature: "editor.consent", summary: "requests to stop, restart, rebuild or patch the editor, and what each session is doing ({ enforcing, requests: EditorDisruptionRequest[], sessions })" },
+  "disruptions.request": { method: "POST", path: "/v1/disruptions", feature: "editor.consent", summary: "{ op, requester?, reason?, participant?, subagents? }: open or re-read a request: a person's, or with participant, that participant's (EditorDisruptionRequest)" },
+  "disruptions.participant": { method: "ANY", path: "/v1/disruptions/participants/:id", feature: "editor.consent", summary: "PUT { label?, parent?, busy?: string[], pie?, transactions? } registers a participant an external runtime drives and reports its work ([] is idle); DELETE removes it with its hold and votes" },
+  "disruptions.hold": { method: "POST", path: "/v1/disruptions/participants/:id/hold", feature: "editor.consent", summary: "{ reason, ttlSeconds? }: the participant holds the editor" },
+  "disruptions.release": { method: "POST", path: "/v1/disruptions/participants/:id/release", feature: "editor.consent", summary: "the participant releases its hold, and its wait_until_released votes become go" },
+  "disruptions.vote": { method: "POST", path: "/v1/disruptions/:id/vote", feature: "editor.consent", summary: "{ participant, vote, reason? }: the participant answers go, wait_until_released or block (EditorDisruptionRequest)" },
+  "disruptions.confirm": { method: "POST", path: "/v1/disruptions/:id/confirm", feature: "editor.consent", summary: "{ participant, subagents }: the requesting participant says its own subagents are none or paused (EditorDisruptionRequest)" },
+  "disruptions.approve": { method: "POST", path: "/v1/disruptions/:id/approve", feature: "editor.consent", summary: "{ by? }: a person approves the request, whatever the sessions answered (EditorDisruptionRequest)" },
+  "disruptions.deny": { method: "POST", path: "/v1/disruptions/:id/deny", feature: "editor.consent", summary: "{ by? }: a person denies the request (EditorDisruptionRequest)" },
   "checkpoints.state": { method: "GET", path: "/v1/checkpoints", feature: "checkpoints", summary: "?editor&limit: state and history, newest first (CheckpointState)" },
   "checkpoints.setEnabled": { method: "PUT", path: "/v1/checkpoints/enabled", feature: "checkpoints", summary: "{ editor?, enabled: true | false | null }: the per-session override, kept for the daemon's lifetime" },
   "checkpoints.create": { method: "POST", path: "/v1/checkpoints", feature: "checkpoints", summary: "{ editor?, label? } (CheckpointResult)" },
@@ -201,6 +227,47 @@ export const DAEMON_ROUTES = routeTable({
   "journal.setGroup": { method: "PUT", path: "/v1/journal/group", feature: "journal", summary: "{ editor?, group: string | null }" },
   "journal.revert": { method: "POST", path: "/v1/journal/revert", feature: "journal", summary: "{ editor?, group }: revert one group" },
   "journal.revertAfter": { method: "POST", path: "/v1/journal/revert-after", feature: "journal", summary: "{ editor?, group }: revert every later group" },
+  "hub.overview": { method: "GET", path: "/v1/hub", feature: "hub", summary: "the Playtest Hub: clips, arrangements, suites with health, tests, queue, lease, recent runs, schedules and files that do not read (HubOverview)" },
+  "hub.clips": { method: "GET", path: "/v1/hub/clips", feature: "hub", summary: "every clip ({ clips: ClipSummary[] })" },
+  "hub.clip": { method: "GET", path: "/v1/hub/clips/:id", feature: "hub", summary: "one clip ({ clip: Clip })" },
+  "hub.clip.create": { method: "POST", path: "/v1/hub/clips", feature: "hub", summary: "ClipDraft: a new clip file; its id from the title unless given ({ clip }; 400 { error, findings })" },
+  "hub.clip.put": { method: "PUT", path: "/v1/hub/clips/:id", feature: "hub", summary: "ClipDraft: write a clip whole ({ clip }; 400 { error, findings })" },
+  "hub.clip.delete": { method: "DELETE", path: "/v1/hub/clips/:id", feature: "hub", summary: "delete a clip (204; 409 while an arrangement places it)" },
+  "hub.record.start": { method: "POST", path: "/v1/hub/record/start", feature: "hub", summary: "{ performer, clip?, from?, to?, rate?, arrangement?, track?, at?, seconds? }: record a performance; with clip, punch in from..to; arrangement, track, at and seconds are kept for GET /v1/hub/record ({ recording })" },
+  "hub.record.stop": { method: "POST", path: "/v1/hub/record/stop", feature: "hub", summary: "{ id?, title? }: stop recording and save the take, into the punched clip or a new one ({ clip })" },
+  "hub.record.state": { method: "GET", path: "/v1/hub/record", feature: "hub", summary: "the recording under way, so a client that reloads mid-take can show and stop it ({ recording: RecordingState | null })" },
+  "hub.arrangements": { method: "GET", path: "/v1/hub/arrangements", feature: "hub", summary: "every arrangement ({ arrangements: ArrangementSummary[] })" },
+  "hub.arrangement": { method: "GET", path: "/v1/hub/arrangements/:id", feature: "hub", summary: "one arrangement with its clips, length, findings and tests (ArrangementView)" },
+  "hub.arrangement.create": { method: "POST", path: "/v1/hub/arrangements", feature: "hub", summary: "ArrangementDraft: a new arrangement file (ArrangementView; 400 { error, findings })" },
+  "hub.arrangement.put": { method: "PUT", path: "/v1/hub/arrangements/:id", feature: "hub", summary: "ArrangementDraft: write an arrangement whole: tracks, the Checks track and regions (ArrangementView; 400 { error, findings })" },
+  "hub.arrangement.delete": { method: "DELETE", path: "/v1/hub/arrangements/:id", feature: "hub", summary: "delete an arrangement (204; 409 while a suite tests it or the queue holds it)" },
+  "hub.performers": { method: "GET", path: "/v1/hub/performers", feature: "hub", summary: "what a track can drive: the editor's player and remote clients (PerformersView)" },
+  "hub.play": { method: "POST", path: "/v1/hub/play", feature: "hub", summary: "AuditionRequest: play an arrangement or region on the open editor to watch it, from the playhead and looping when asked; not a test run ({ play: AuditionState }; 409 while the editor is in use)" },
+  "hub.play.state": { method: "GET", path: "/v1/hub/play", feature: "hub", summary: "the audition playing, or the last one ({ play: AuditionState | null })" },
+  "hub.play.stop": { method: "POST", path: "/v1/hub/play/stop", feature: "hub", summary: "stop the audition ({ play: AuditionState }; 409 when none plays)" },
+  "hub.tests": { method: "GET", path: "/v1/hub/tests", feature: "hub", summary: "every test, each arrangement and each region, with health ({ tests: TestState[] })" },
+  "hub.test": { method: "GET", path: "/v1/hub/tests/:id", feature: "hub", summary: "?limit: one test, <arrangement> or <arrangement>:<region>, with its checks and runs (TestDetail)" },
+  "hub.suites": { method: "GET", path: "/v1/hub/suites", feature: "hub", summary: "every suite with health and pass-rate history ({ suites: SuiteState[] })" },
+  "hub.suite": { method: "GET", path: "/v1/hub/suites/:id", feature: "hub", summary: "one suite (SuiteState)" },
+  "hub.suite.create": { method: "POST", path: "/v1/hub/suites", feature: "hub", summary: "SuiteDraft: a new suite file (SuiteState; 400 { error, findings })" },
+  "hub.suite.put": { method: "PUT", path: "/v1/hub/suites/:id", feature: "hub", summary: "SuiteDraft: write a suite whole (SuiteState; 400 { error, findings })" },
+  "hub.suite.delete": { method: "DELETE", path: "/v1/hub/suites/:id", feature: "hub", summary: "delete a suite (204; 409 while another suite or a schedule names it)" },
+  "hub.suite.quarantine": { method: "POST", path: "/v1/hub/suites/:id/quarantine", feature: "hub", summary: "{ test, on? }: quarantine a test in the suite, or with on false let it count again (SuiteState)" },
+  "hub.suite.flaky": { method: "POST", path: "/v1/hub/suites/:id/flaky", feature: "hub", summary: "{ test, on? }: mark a test flaky in the suite, or with on false clear it (SuiteState)" },
+  "hub.runs": { method: "GET", path: "/v1/hub/runs", feature: "hub", summary: "?test&suite&limit&before: this machine's runs, newest first ({ runs, more })" },
+  "hub.run": { method: "GET", path: "/v1/hub/runs/:runId", feature: "hub", summary: "one run with its checks (RunRecord)" },
+  "hub.run.verdict": { method: "POST", path: "/v1/hub/runs/:runId/verdict", feature: "hub", summary: "{ check, verdict: pass | fail, note? }: a manual check's verdict (RunRecord)" },
+  "hub.run.stop": { method: "POST", path: "/v1/hub/runs/:runId/stop", feature: "hub", summary: "stop a run the hub is playing (RunRecord)" },
+  "hub.queue": { method: "GET", path: "/v1/hub/queue", feature: "hub", summary: "the queue and why its next item waits (QueueState)" },
+  "hub.queue.add": { method: "POST", path: "/v1/hub/queue", feature: "hub", summary: "QueueRequest: queue a test or every test of a suite; resumes a paused queue ({ batch, queued, skipped, queue })" },
+  "hub.queue.remove": { method: "DELETE", path: "/v1/hub/queue/:id", feature: "hub", summary: "take a queued item out (QueueState; 409 while it plays)" },
+  "hub.queue.pause": { method: "PUT", path: "/v1/hub/queue/paused", feature: "hub", summary: "{ paused: boolean } (QueueState)" },
+  "hub.lease": { method: "GET", path: "/v1/hub/lease", feature: "hub", summary: "the hub's hold on the editor ({ lease })" },
+  "hub.release": { method: "POST", path: "/v1/hub/release", feature: "hub", summary: "Release the editor: stop the hub's run on it and pause the queue (QueueState)" },
+  "hub.schedules": { method: "GET", path: "/v1/hub/schedules", feature: "hub", summary: "this machine's schedules ({ schedules })" },
+  "hub.schedule.create": { method: "POST", path: "/v1/hub/schedules", feature: "hub", summary: "ScheduleDraft: run a suite or a test on chosen days at a local time ({ schedule })" },
+  "hub.schedule.update": { method: "PUT", path: "/v1/hub/schedules/:id", feature: "hub", summary: "ScheduleDraft: change a schedule ({ schedule })" },
+  "hub.schedule.delete": { method: "DELETE", path: "/v1/hub/schedules/:id", feature: "hub", summary: "delete a schedule (204)" },
   "tools.list": { method: "GET", path: "/v1/tools", feature: "tools.categories", summary: "project(list_categories)" },
   "tools.categories": { method: "POST", path: "/v1/tools/categories", feature: "tools.categories", summary: "{ category, enabled, scope?, editor? }: project(set_category_enabled)" },
   "tools.toolsets": { method: "POST", path: "/v1/tools/toolsets", feature: "tools.categories", summary: "{ toolsets, enabled, editor? }: project(set_toolset_enabled)" },
@@ -212,6 +279,9 @@ export const DAEMON_ROUTES = routeTable({
   "plugins.install": { method: "POST", path: "/v1/plugins/install", summary: "{ name, version? }" },
   "plugins.uninstall": { method: "POST", path: "/v1/plugins/uninstall", summary: "{ name }" },
   "plugins.update": { method: "POST", path: "/v1/plugins/update", summary: "{ name? }" },
+  "plugins.ui": { method: "GET", path: "/v1/plugins/ui", feature: "plugins.ui", summary: "every active plugin's views and row buttons, and the sandbox proxy to render views in (PluginUiList)" },
+  "plugins.ui.view": { method: "GET", path: "/v1/plugins/ui/view", feature: "plugins.ui", summary: "?uri=ui://<prefix>/<view>: one view's HTML and _meta.ui, ETag from its hash (PluginUiViewResource)" },
+  "plugins.ui.call": { method: "POST", path: "/v1/plugins/ui/call", feature: "plugins.ui", summary: "{ uri, action, args? }: one call from a view, only to its own plugin's actions with app visibility (CallToolResult; 403 { error, code })" },
   "flows": { method: "ANY", path: "/v1/flows/*", summary: "list, plan and run flows; see flow/http-server.ts" },
   "ext": { method: "ANY", path: "/v1/ext/*", summary: "the routes each loaded extension serves under /v1/ext/<name>" },
   "ui.extension": { method: "GET", path: "/ui/ext/*", feature: "ui.extensions", summary: "each loaded extension's own bundle, at /ui/ext/<name>/" },
@@ -254,6 +324,19 @@ export const DAEMON_HEADERS = {
   access: "x-ue-mcp-access",
   /** The flow HTTP server's token, accepted beside a bearer token. */
   flowToken: "x-ue-mcp-token",
+  /**
+   * Sent on the /v1/mcp upgrade: the session that started this one, so a
+   * subagent with its own connection is attributed to its primary. The shim
+   * sends UE_MCP_PARENT_SESSION here.
+   */
+  parent: "x-ue-mcp-parent",
+  /**
+   * Set by a client that relays another device's requests to the daemon: that
+   * device's name, URI-encoded. The relaying client sets it itself and never
+   * passes on a value the device sent. A hub sign-off records it as the
+   * device it came through; absent, the request came from this computer.
+   */
+  via: "x-ue-mcp-via",
 } as const;
 
 // ── Events ────────────────────────────────────────────────────────
@@ -276,6 +359,7 @@ export const DAEMON_EVENT_TYPES = [
   "session.access",
   "leases.released",
   "plugins.changed",
+  "plugins.ui.changed",
   "update.available",
   "update.staged",
   "update.building",
@@ -291,19 +375,39 @@ export const DAEMON_EVENT_TYPES = [
   "flow.step_completed",
   "flow.step_failed",
   "flow.run_completed",
-  "script.run_started",
-  "script.step_started",
-  "script.step_acted",
-  "script.step_passed",
-  "script.step_failed",
-  "script.verdict_requested",
-  "script.verdict",
-  "script.run_finished",
   "checkpoint.created",
   "checkpoint.restored",
   "checkpoints.toggled",
   "checkpoints.cleared",
+  "pie.started",
+  "pie.ended",
+  "pie.paused",
+  "pie.resumed",
+  "disruption.requested",
+  "disruption.updated",
+  "disruption.hold",
+  "hub.changed",
+  "hub.lease",
 ] as const;
+
+/** The Play session states the editor pushes, each published as `pie.<state>`. */
+export const PIE_STATES = ["started", "ended", "paused", "resumed"] as const;
+export type PieState = (typeof PIE_STATES)[number];
+
+/**
+ * The data of a `pie.*` event. `resync` marks the one published when the
+ * daemon (re)attaches to an editor, read from the editor rather than pushed by
+ * it: a client that missed events while the editor was away takes it as the
+ * current state. `at` is the editor's clock for a pushed event.
+ */
+export interface PieEventData {
+  editor: string;
+  state: PieState;
+  simulate: boolean;
+  at: string;
+  resync?: boolean;
+  paused?: boolean;
+}
 
 export type DaemonEventType = (typeof DAEMON_EVENT_TYPES)[number];
 
@@ -498,11 +602,54 @@ export type DialogBlock =
     };
 
 /**
+ * A dialog's input as one form, beside its `buttons`, which hold only the
+ * dialog's answers (never a column heading, a list row, a link or a picker's
+ * menu button).
+ *
+ *   tables      each shown list or tree view: its visible column headings and
+ *               per row an `id`, its cells in column order, and `checked`
+ *               (null for a row without a checkbox).
+ *   checkboxes  each checkbox outside a table and outside a column header.
+ *   textFields  each editable text box, by index.
+ *   combos      each drop-down picker, by index. `options` is present only
+ *               where the reader could list them without opening the menu
+ *               (list_dialogs; not the status file).
+ *
+ * A row's id is its cells joined with " | ", with " #2", " #3" on rows that
+ * show the same cells; a checkbox's id is its label, made unique the same way.
+ * Ids name the same control on the next read for as long as it shows the same
+ * thing. Answer with `DialogFormSet` entries.
+ */
+export interface DialogForm {
+  tables: Array<{
+    columns: string[];
+    rows: Array<{ id: string; cells: string[]; checked: boolean | null; enabled: boolean }>;
+  }>;
+  checkboxes: Array<{ id: string; label: string; checked: boolean; enabled: boolean }>;
+  textFields: Array<{ index: number; label: string; value: string; hint?: string; readOnly: boolean; enabled: boolean }>;
+  combos: Array<{ index: number; label: string; value: string; enabled: boolean; optionsReadable?: boolean; options?: string[] }>;
+}
+
+/**
+ * One control to set before the button is pressed: respond_to_dialog's `set`,
+ * and a dialog prompt's `content.set`. A row id the dialog no longer has
+ * refuses the press, with the rows it has now.
+ */
+export type DialogFormSet =
+  | { row: string; checked: boolean }
+  | { checkbox: string; checked: boolean }
+  | { textField: number; text: string }
+  | { combo: number; option: string }
+  | { combo: number; optionIndex: number };
+
+/**
  * A blocking dialog put to a daemon extension, for a call that extension made.
  *
  * The same form an MCP client is elicited with (`message`, `requestedSchema`,
  * answered with `content.button` and, for a dialog with rows, `content.items`),
  * plus the dialog itself so the extension can draw it rather than parse it.
+ * An extension that draws `dialog.form` answers with `content.set`, a
+ * `DialogFormSet[]` applied with the press in one call.
  */
 export interface DialogPromptRequest extends ElicitParams {
   dialog: {
@@ -516,6 +663,8 @@ export interface DialogPromptRequest extends ElicitParams {
     items?: Array<{ index: number; label: string; cells: string[]; checked: boolean }>;
     /** The body as paragraphs and tables, when the plugin reports it; `message` otherwise. */
     blocks?: DialogBlock[];
+    /** The dialog's input controls, when the plugin reports them. */
+    form?: DialogForm;
     /**
      * Set for a native Win32 dialog of the editor process (a GPU device loss,
      * an assert box): its window handle, process, kind, a plain summary, and
@@ -557,6 +706,8 @@ export interface DialogEventData {
   items?: Array<{ index: number; label: string; cells: string[]; checked: boolean }>;
   /** The body as paragraphs and tables, when the plugin reports it. */
   blocks?: DialogBlock[];
+  /** The dialog's input controls, when the plugin reports them. */
+  form?: DialogForm;
   mode?: "auto" | "interactive" | "defer";
   button?: string;
   /** `person`: pressed by a person directly, through `nativeDialogs.press` or POST /v1/dialogs/native/press. */
@@ -628,6 +779,56 @@ export interface McpSessionInfo {
   connectedAt: string;
   /** `read-only` refuses every call whose declared effect is `mutate` or `unknown`. */
   access: "read-write" | "read-only";
+}
+
+// ── Editor consent ────────────────────────────────────────────────
+
+/** What a disruptive request would do to the editor (feature "editor.consent"). */
+export type EditorDisruptionOp = "stop" | "restart" | "rebuild" | "build" | "live_coding";
+
+/** One participant's answer to a request. `unanswered` counts as a wait. */
+export interface EditorDisruptionAnswer {
+  session: string;
+  label: string;
+  /** The participant that started this one, when known. */
+  parent?: string;
+  answer: "go" | "wait_until_released" | "block" | "unanswered";
+  reason: string;
+  /** True when read from what the participant is doing rather than said by it. */
+  auto: boolean;
+  /** Assets it holds leases on. */
+  touched?: string[];
+}
+
+/**
+ * A request to stop, restart, rebuild, build under or Live Coding patch the
+ * editor (feature "editor.consent"). `confirm` waits on the requester saying
+ * its own subagents are none or paused; `self.inflight` lists its other work
+ * in flight, which holds the request too.
+ */
+export interface EditorDisruptionRequest {
+  id: string;
+  op: EditorDisruptionOp;
+  action: string;
+  requester: { id: string; label: string; parent?: string };
+  reason?: string;
+  state: "pending" | "confirm" | "blocked" | "approved" | "done" | "denied" | "expired";
+  createdAt: string;
+  expiresAt: string;
+  answers: EditorDisruptionAnswer[];
+  self: { attestationRequired: boolean; attested: "none" | "paused" | null; inflight: string[] };
+  override?: { decision: "approve" | "deny"; by: string; at: string };
+}
+
+/** Options for api.editorOperation (feature "editor.consent"). */
+export interface EditorOperationOptions {
+  /** The participant asking, as registered or passed to callAction; absent is the extension itself. */
+  session?: { id: string; label?: string; parent?: string };
+  /** The requester's own subagents are none or paused. */
+  subagents?: "none" | "paused";
+  reason?: string;
+  /** A person asked (a button press), so no subagent attestation is owed. */
+  person?: boolean;
 }
 
 // ── UI bundles ────────────────────────────────────────────────────
@@ -702,6 +903,98 @@ export interface DaemonHealth {
   sessions?: McpSessionInfo[];
 }
 
+// ── Plugin UI ─────────────────────────────────────────────────────
+
+/** The MCP Apps CSP declaration of a view: origins only. */
+export interface PluginUiCsp {
+  connectDomains: string[];
+  resourceDomains: string[];
+  frameDomains: string[];
+  baseUriDomains: string[];
+}
+
+/** `_meta.ui` of a view, in the MCP Apps shape. */
+export interface PluginUiMeta {
+  csp?: PluginUiCsp;
+  /** `{ camera: {} }` and so on: the browser capabilities the view asks for. */
+  permissions?: Partial<Record<"camera" | "microphone" | "geolocation" | "clipboardWrite", Record<string, never>>>;
+  prefersBorder?: boolean;
+}
+
+/** One view of a plugin, as GET /v1/plugins/ui lists it. */
+export interface PluginUiViewInfo {
+  /** `ui://<actionPrefix>/<name>`. */
+  uri: string;
+  name: string;
+  title?: string;
+  /** Always `text/html;profile=mcp-app`. */
+  mimeType: string;
+  /** sha256 of the HTML, hex; the view route's ETag. */
+  hash: string;
+  prefersBorder?: boolean;
+  csp?: PluginUiCsp;
+  permissions: NonNullable<PluginUiMeta["permissions"]>;
+}
+
+/** A text button on the plugin's own row in a client's list of installed plugins; it opens `view` in a dialog. */
+export interface PluginUiButton {
+  id: string;
+  label: string;
+  /** One of this plugin's view URIs. */
+  view: string;
+}
+
+/** One active plugin with UI, as GET /v1/plugins/ui lists it. */
+export interface PluginUiInfo {
+  /** The package name. */
+  plugin: string;
+  displayName: string | null;
+  version: string;
+  actionPrefix: string;
+  views: PluginUiViewInfo[];
+  buttons: PluginUiButton[];
+}
+
+/** GET /v1/plugins/ui. */
+export interface PluginUiList {
+  /**
+   * The sandbox proxy page on the daemon's second loopback listener, an
+   * origin other than the daemon's own: a web host renders a view in an
+   * iframe of it. `url` takes `?csp=<URL-encoded JSON PluginUiCsp>`.
+   */
+  proxy: { origin: string; url: string } | null;
+  plugins: PluginUiInfo[];
+}
+
+/** GET /v1/plugins/ui/view: the resource as MCP `resources/read` would carry it. */
+export interface PluginUiViewResource {
+  uri: string;
+  mimeType: string;
+  text: string;
+  hash: string;
+  _meta: { ui: PluginUiMeta };
+}
+
+/** POST /v1/plugins/ui/call. */
+export interface PluginUiCallRequest {
+  /** The calling view. */
+  uri: string;
+  /** `<category>.<action>`, or the bare name when it is unique among the plugin's actions. */
+  action: string;
+  args?: Record<string, unknown>;
+}
+
+/** Why POST /v1/plugins/ui/call refused a call, as `{ error, code }`. */
+export type PluginUiCallRefusal = "bad_request" | "unknown_view" | "unknown_action" | "not_own_action" | "not_app_visible";
+
+/** Data of the `plugins.ui.changed` event. */
+export interface PluginUiChangedData {
+  /** A fingerprint of the listed views. */
+  hash: string;
+  /** The change loads when the server restarts (an install, update or removal). */
+  restartRequired: boolean;
+}
+
 // ── Install status ────────────────────────────────────────────────
 
 export type InstallKind = "source" | "binary";
@@ -774,9 +1067,37 @@ export interface InstallProblem {
     | "bridge_not_enabled"
     | "bridge_never_compiled"
     | "bridge_build_stale"
-    | "bridge_version_mismatch";
+    | "bridge_version_mismatch"
+    | "bridge_engine_mismatch";
   what: string;
   fix: string;
+  /** The one-step remedy a UI can offer as a button, when there is one; `rebuild` is POST /v1/editor/rebuild. */
+  action?: "rebuild";
+  /** On bridge_engine_mismatch: the BuildIds and versions that disagree. */
+  engineMismatch?: EngineMismatch;
+}
+
+/**
+ * Why bridge_engine_mismatch was reported: the bridge, or the project's
+ * UE_MCP_Studio plugin, is built for another engine build than the one it
+ * loads in, its module manifests disagree, or its install marker names
+ * another release than its descriptor.
+ */
+export interface EngineMismatch {
+  /** The engine's BuildId, or null when it could not be read. */
+  engineBuildId: string | null;
+  /** The BuildId in the bridge's Binaries/<Platform>/UnrealEditor.modules. */
+  bridgeBuildId: string | null;
+  /** The same for the project's UE_MCP_Studio plugin, or null when it has none. */
+  studioBuildId: string | null;
+  /** Every distinct BuildId the bridge and Studio module manifests name, sorted. */
+  manifestBuildIds: string[];
+  /** The version the bridge's install marker claims. */
+  markerVersion: string | null;
+  /** The VersionName in the bridge's descriptor. */
+  descriptorVersion: string | null;
+  /** One sentence per thing found wrong. */
+  reasons: string[];
 }
 
 export interface ClientStatus {
@@ -839,7 +1160,8 @@ export interface MachineProject {
   engine: { association: string | null; version: string | null };
   /** An editor with the bridge has this project open: installs and launches wait for it to close. */
   editor: { running: boolean; pids: number[] };
-  ueMcp: { setUp: boolean; bridge: { version: string; kind: "source" | "binary" | null } | null; config: boolean };
+  /** `mode` is how the bridge is installed as `init --install` names it: `both` is binaries with their source beside them. */
+  ueMcp: { setUp: boolean; bridge: { version: string; kind: "source" | "binary" | null; mode?: "source" | "binary" | "both" | null } | null; config: boolean };
   /** Daemon extensions this project records, by name: the version it loads. */
   extensions: Record<string, string>;
   /** The plugins in the project's own Plugins folder. */
@@ -1342,6 +1664,12 @@ export interface CallActionOptions {
    * turn's signal, so an interrupted turn dispatches nothing more.
    */
   signal?: AbortSignal;
+  /**
+   * The agent session the call belongs to (feature "callAction.session"): its
+   * asset leases and its activity are that session's, so another session's
+   * request to stop the editor waits on its calls. Absent is the daemon itself.
+   */
+  session?: { id: string; label?: string; parent?: string };
 }
 
 /**
@@ -1414,9 +1742,6 @@ export interface DaemonExtensionApi {
    *   "events.dialog"            dialog.opened, dialog.updated, dialog.answered, dialog.delegated
    *                              and dialog.closed on the event stream (see DialogEventData)
    *   "models.provider"          `models.register` supplies the model flow agent steps run on
-   *   "events.script"            script.run_started, script.step_started, script.step_acted,
-   *                              script.step_passed, script.step_failed, script.verdict_requested,
-   *                              script.verdict and script.run_finished on the event stream
    *   "checkpoints"              `checkpoints` drives each session's shadow history, and
    *                              checkpoint.created, checkpoint.restored, checkpoints.toggled and
    *                              checkpoints.cleared are on the event stream (API 3)
@@ -1440,6 +1765,8 @@ export interface DaemonExtensionApi {
    *                              `nativeDialogs` lists and presses them
    *   "permissions"              `registryAccount` answers only an extension declaring "registry.account"
    *                              in `ueMcpExtension.permissions` (EXTENSION_PERMISSIONS)
+   *   "events.pie"               pie.started, pie.ended, pie.paused and pie.resumed on the event stream
+   *                              whenever a Play session changes, however it was started (see PieEventData)
    * EXTENSION_FEATURE_MEMBERS names the member each one adds to or changes.
    * Absent on a daemon older than the field.
    */
@@ -1557,11 +1884,27 @@ export interface DaemonExtensionApi {
   versions?(): { loaded: string; recorded: string | null; installed: string[] };
 
   editors(): EditorStatus[];
-  /** Start, stop, restart or rebuild the editor, with the cause announced first. */
-  editorOperation(op: "start" | "stop" | "restart" | "rebuild"): Promise<Record<string, unknown>>;
+  /**
+   * Start, stop, restart or rebuild the editor, with the cause announced first.
+   * A stop, restart or rebuild other sessions have not agreed to runs no step
+   * and answers `{ op, steps: [{ step: "consent", ok: false, reason }], request }`
+   * (feature "editor.consent").
+   */
+  editorOperation(op: "start" | "stop" | "restart" | "rebuild", opts?: EditorOperationOptions): Promise<Record<string, unknown>>;
 
   /** Report whether this extension has work in progress; the daemon does not idle-exit while it does. */
   setBusy(busy: () => boolean): void;
+
+  /**
+   * The Playtest Hub's injection point (feature "hub"). The hub and all its
+   * data run in the daemon; a client supplies only what it alone knows: the
+   * switch, its agents' editor calls, the desktop's input age and a headless
+   * runner. Every member is optional and has a default. Returns the function
+   * that takes the client's options back out, which activate's dispose should call.
+   */
+  hub?: {
+    configure(options: import("./hub-ports.js").HubClientOptions): () => void;
+  };
 
   ui: {
     /**
@@ -1606,7 +1949,7 @@ export interface DaemonExtensionApi {
       /**
        * Who starts playtest runs (feature "modes.playtest"), as `ue-mcp playtest
        * mode` sets it. null is unset: each client decides. Under manual, an MCP
-       * session's pie(script_run) and pie(script_replay) are refused; calls made
+       * session's pie(arrangement_play) and pie(clip_record_start) are refused; calls made
        * through callAction are not, so an extension applies its own rule.
        */
       playtest: { mode: "manual" | "automatic" | null; project: boolean };

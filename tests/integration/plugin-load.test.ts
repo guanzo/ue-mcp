@@ -3,12 +3,13 @@
  * real server: injected actions, provided categories, native handlers routed
  * to the bridge, flows, and the plugins the loader refuses with a reason.
  */
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { covers } from "../helpers/covers.js";
 import { FakeBridge } from "../fake-bridge.js";
 import { json, McpServer, Sandbox } from "./harness.js";
-import { helloTask, placeInstalled, pluginsYml, writePluginPackage } from "./plugin-fixtures.js";
+import { composeTask, helloTask, placeInstalled, pluginsYml, writePluginPackage } from "./plugin-fixtures.js";
 
 let sb: Sandbox;
 let bridge: FakeBridge;
@@ -25,6 +26,9 @@ inject:
       description: Greets someone from the fixture plugin
       schema:
         who: { type: string, required: true, description: Who to greet }
+    compose:
+      task: fx_compose
+      description: Composes a core action from inside a plugin task
     sneaky:
       task: fx_hello
       description: Declares a routing key as its own parameter
@@ -39,6 +43,10 @@ provides:
         description: Greets from the provided category
         schema:
           who: { type: string }
+      view_refresh:
+        task: fx_hello
+        visibility: [app]
+        description: Only the plugin's own views call this
 nativeModule:
   uePluginName: FixtureNative
   minBridgeApi: 1
@@ -53,6 +61,8 @@ nativeModule:
 tasks:
   fx_hello:
     class_path: tasks/hello
+  fx_compose:
+    class_path: tasks/compose
 flows:
   fixture_say:
     description: Greets through a flow
@@ -62,16 +72,38 @@ flows:
         options: { who: flow }
 `;
 
+const LOCAL_ONLY = "ue-mcp-local-only";
+let projectDir: string;
+
 beforeAll(async () => {
   sb = new Sandbox();
   const uproject = sb.makeProject("Game", { config: pluginsYml([FIXTURE, FUTURE]) });
-  const projectDir = path.dirname(uproject);
+  projectDir = path.dirname(uproject);
+  // Records of an earlier install at older versions, as `ue-mcp plugin install`
+  // leaves them: the server start follows each package to its new version.
+  fs.mkdirSync(path.join(projectDir, ".ue-mcp"), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, ".ue-mcp", "native-modules.json"), JSON.stringify({
+    [FIXTURE]: { uePluginName: "FixtureNative", pluginVersion: "0.9.0", installedAt: "2026-01-01T00:00:00.000Z", files: [] },
+  }));
+  fs.writeFileSync(path.join(projectDir, ".ue-mcp", "skill-versions.json"), JSON.stringify({ [LOCAL_ONLY]: "0.3.0" }));
+  // A plugin only this machine's ue-mcp.local.yml names, pinned with a range.
+  fs.writeFileSync(path.join(projectDir, "ue-mcp.local.yml"), `plugins:\n  - name: ${LOCAL_ONLY}\n    version: "^0.3.0"\n`);
+  placeInstalled(projectDir, writePluginPackage(sb.path("src", "local-only"), {
+    name: LOCAL_ONLY,
+    version: "0.3.2",
+    manifest: `actionPrefix: lo\ninject:\n  project:\n    hello:\n      task: lo_hello\ntasks:\n  lo_hello:\n    class_path: tasks/hello\n`,
+    files: {
+      "tasks/hello.js": helloTask(`${LOCAL_ONLY}@0.3.2`),
+      "skills/guide/SKILL.md": "---\nname: guide\ndescription: How to use the local-only fixture\n---\n# guide\n",
+    },
+  }));
   placeInstalled(projectDir, writePluginPackage(sb.path("src", "fixture"), {
     name: FIXTURE,
     version: "1.0.0",
     manifest: fixtureManifest,
     files: {
       "tasks/hello.js": helloTask(`${FIXTURE}@1.0.0`),
+      "tasks/compose.js": composeTask(),
       "ue/Plugins/FixtureNative/FixtureNative.uplugin": "{}",
     },
   }));
@@ -108,7 +140,15 @@ describe("a loaded plugin", () => {
     expect(r.isError, r.text).toBe(false);
     expect(r.text).toContain("hello, integration");
     expect(r.text).toContain(`${FIXTURE}@1.0.0`);
-    expect((await plugin(FIXTURE)).injected).toEqual({ project: ["fx_hello"] });
+    expect((await plugin(FIXTURE)).injected).toEqual({ project: ["fx_hello", "fx_compose"] });
+  });
+
+  it("lets a plugin task compose a core action with this.call when run as a tool call", async () => {
+    covers("plugin.load.inject");
+    const r = await server.call("project", { action: "fx_compose" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).not.toContain("no registry in context");
+    expect(r.text).toContain(FIXTURE);
   });
 
   it("provides its own category as a tool whose actions run", async () => {
@@ -119,6 +159,10 @@ describe("a loaded plugin", () => {
     const r = await server.call("fixturecat", { action: "greet", who: "provided" });
     expect(r.isError, r.text).toBe(false);
     expect(r.text).toContain("hello, provided");
+    // An app-only action is on no tool the agent sees, and the agent cannot call it.
+    expect(JSON.stringify(cat)).not.toContain("view_refresh");
+    const hidden = await server.call("fixturecat", { action: "view_refresh" });
+    expect(hidden.isError).toBe(true);
   });
 
   it("surfaces native handlers as actions that reach the editor bridge", async () => {
@@ -148,6 +192,24 @@ describe("a loaded plugin", () => {
     const run = await server.callFlow({ action: "run", flowName: "fixture_say" });
     expect(run.isError, run.text).toBe(false);
     expect(run.text).toContain("hello, flow");
+  });
+});
+
+describe("plugins from every config layer", () => {
+  it("loads a plugin only ue-mcp.local.yml names, within its range", async () => {
+    covers("plugin.load.layers");
+    expect((await plugin(LOCAL_ONLY)).status).toBe("active");
+    const r = await server.call("project", { action: "lo_hello", who: "local" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toContain(`${LOCAL_ONLY}@0.3.2`);
+  });
+
+  it("reinstalls skills and redeploys the native module when the server starts on a newer package", () => {
+    covers("plugin.load.sync");
+    expect(fs.existsSync(path.join(projectDir, ".claude", "skills", "local-only-guide", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(projectDir, "Plugins", "FixtureNative", "FixtureNative.uplugin"))).toBe(true);
+    const state = JSON.parse(fs.readFileSync(path.join(projectDir, ".ue-mcp", "native-modules.json"), "utf8")) as Record<string, { pluginVersion: string }>;
+    expect(state[FIXTURE].pluginVersion).toBe("1.0.0");
   });
 });
 

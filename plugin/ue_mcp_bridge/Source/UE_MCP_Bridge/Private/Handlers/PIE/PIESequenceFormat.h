@@ -79,6 +79,9 @@ namespace MCPPIE
 		int32 ClientId = 0;
 		int32 PIEInstance = INDEX_NONE;
 		float AxisThreshold = 0.15f;
+		// "raw": sequence.json holds the value that reached each action before its own modifiers and triggers
+		// (#2097). Empty in older recordings, whose sequence holds the action's final value.
+		FString InputValues;
 		TArray<FActionSpec> Actions;
 		TArray<FTrackedValueSpec> TrackedValues;
 		TArray<FString> TrackedActorIds;
@@ -137,6 +140,8 @@ namespace MCPPIE
 		double ValueZ = 0.0;
 		int32 DurationMs = 0;
 		FString CaptureName;
+		// capture: include the composited UMG/Slate layer (include_ui, #1934).
+		bool bCaptureIncludeUI = false;
 		FString Command;
 		FString Label;
 		TArray<FVector> TapeValues;
@@ -264,6 +269,9 @@ namespace MCPPIE
 		float Speed2D = 0.f;
 		FString MontageSection;
 		TMap<FString, FVector> ActionValues;
+		// The value that reached each action before its own modifiers and triggers (#2097), when the sampler
+		// captures it. Zero on a frame the engine did not evaluate the action. Not written to recording.csv.
+		TMap<FString, FVector> RawActionValues;
 		TMap<FString, double> TrackedValues;
 		TArray<FString> EdgeEvents;
 		// Per-frame performance (item 4a). Written to recording.csv as
@@ -331,6 +339,15 @@ namespace MCPPIE
 	// recorder (initial resolve), the replayer (re-resolve in the new world),
 	// and pie_snapshot.
 	AActor* FindActorById(UWorld* World, const FString& Id);
+
+	// The entry of a recorded input tape a frame plays, from the frame's time
+	// since the step started: the nearest entry, never one before the first.
+	// The recorder counts a run's entries with the same rounding, so the run's
+	// last row is always inside its tape (#2132).
+	inline int32 TapeEntryNearest(double MsFromStepStart, int32 SampleHz)
+	{
+		return FMath::Max(0, FMath::RoundToInt(MsFromStepStart * FMath::Max(1, SampleHz) / 1000.0));
+	}
 
 	inline FString ISOTimestampNow()
 	{

@@ -75,6 +75,8 @@ export const ENV_VARS = {
   extensionFloor: "UE_MCP_EXTENSION_FLOOR",
   /** How long a daemon with no editor, client or stream attached waits before exiting, in milliseconds. */
   daemonIdleMs: "UE_MCP_DAEMON_IDLE_MS",
+  /** The daemon session id of the agent that started this client (a subagent's primary), sent as x-ue-mcp-parent so the subagent is attributed to it. */
+  parentSession: "UE_MCP_PARENT_SESSION",
   /** Directory daemon extensions are loaded from. Unset means ~/.ue-mcp/extensions. */
   extensionsDir: "UE_MCP_EXTENSIONS_DIR",
   /** JSON file of the names `ue-mcp install <name>` resolves, replacing the built-in list. */
@@ -131,6 +133,8 @@ export const ENV_VARS = {
   npmRegistry: "UE_MCP_NPM_REGISTRY",
   /** `1` skips the npm registry check for a newer release. */
   disableUpdateCheck: "UE_MCP_DISABLE_UPDATE_CHECK",
+  /** `0` turns off the Playtest Hub's own headless runner, so every run plays on the open editor. */
+  hubHeadless: "UE_MCP_HUB_HEADLESS",
   /** Path of the cached update-check result. */
   versionCache: "UE_MCP_VERSION_CACHE",
 

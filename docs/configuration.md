@@ -1,3 +1,7 @@
+---
+description: "Configuring MCP clients, the project's ue-mcp.yml, context strategies, the daemon, the bridge connection, CLI subcommands and environment variables."
+---
+
 # Configuration
 
 ## MCP Client Configuration
@@ -115,6 +119,15 @@ editor(action="batch", args={
 - With the default `leases.mode: auto`, explicit leases are always honoured, and while more than one session is connected each change also takes a lease for its own session on the paths it names, so the second agent is kept off what the first is working on. With one session nothing is taken implicitly. `on` takes implicit leases for a single session too; `off` checks nothing.
 - Leases live in the server process, so they coordinate the clients of one daemon. Per-asset locking (below) lives in the editor and covers one call at a time; the two can be used together.
 
+**Consent before the editor goes away.** Stopping, restarting or rebuilding the editor, building while it runs, a Live Coding patch, and a console `quit` take every other session's editor state, PIE session and unsaved work with them. None of them runs on one session's say-so while other sessions are using the editor. The call opens a request, every other session answers it, and the call is refused with `EDITOR_IN_USE` until they agree. The refusal lists each session's answer and reason, for the agent to show its user.
+
+- A session's answer is its vote if it gave one, otherwise read from what it is doing: a hold, a call in flight, a PIE session it started or an open editor transaction is a wait, and no call for `disruption.idleSeconds` (default 180) is a go. Any block refuses the request; a wait or a missing answer keeps it pending.
+- The requesting agent answers for its own subagents. A subagent with its own connection (named by `UE_MCP_PARENT_SESSION`) is a session like any other and is attributed to its primary. Subagents that share the agent's connection cannot be seen, so the first request asks the agent to check and pause them, then run the action again with `subagents: "paused"` (or `"none"`). Calls still in flight on its connection hold the request regardless.
+- Other sessions are told in their next tool response and answer with `editor(action="disruption_vote", args={ requestId, vote: "go" | "wait_until_released" | "block", reason })`. `editor(action="hold", args={ reason })` holds the editor against every request until `editor(action="release")`, which also turns that session's waits into go. `editor(action="disruption_status")` lists requests and what each session is doing.
+- Running the same action again re-reads the request. An agent cannot override a wait or a block; a person can, with `ue-mcp editor approve <id>` or `deny <id>` (`ue-mcp editor requests` lists them), or through `POST /v1/disruptions/<id>/approve`.
+- `POST /v1/editor/{stop,restart,rebuild}` (Studio's Rebuild button, the Launcher) answer 409 with the request until the sessions agree, and take `{ "force": true }` from a person who decides to go ahead. A runtime driving its own agent registers it with `PUT /v1/disruptions/participants/<id>`, reports `busy`, holds, answers and confirms over the same routes, and follows `disruption.*` on `GET /v1/events`.
+- A session with no other session active and no subagents goes straight through after saying so. `disruption.mode: off` in `ue-mcp.yml` turns the check off. It coordinates the clients of one daemon: an in-process server sees only itself, and Python that quits the editor or a client on the bridge socket is not checked.
+
 **Per-asset locking** is the complement for calls that cannot be batched, and for a human and an agent on one editor. With `locking.enabled: true` in `ue-mcp.yml` every mutating call leases each asset path it names before it runs and releases it after; a call against an asset another session holds is refused with the retryable `ASSET_LOCKED` error naming the holder and when the lease frees. It is opt-in because it adds two bridge round-trips per mutating call, and it only covers calls that name an asset path. The explicit `asset(lock)`, `asset(unlock)`, `asset(unlock_all)` and `asset(list_locks)` actions work whether or not it is on. See the [`locking` key](config-file.md#ue-mcp-block-reference).
 
 ## Project Configuration (`ue-mcp.yml`)
@@ -180,6 +193,14 @@ A daemon extension that runs actions in process answers the dialogs its own call
 
 What a dialog says comes in two forms. `message` is every text in the dialog on its own line, in widget order, buttons included. `blocks` (from `editor(list_dialogs)`, on the prompt and on the events once it has been read) is the same body as a person reads it: `{ type: "paragraph", text }` for text, with texts laid side by side joined into one, and `{ type: "table", columns, rows, checked?, items? }` for a list or tree view, with the visible column headings and one row of cells per row. `checked` holds each row's checkbox state (null for a row without one) and `items` the row's index in `items`, which `respond_to_dialog` takes. The title and the button labels are never in `blocks`; the buttons are in `buttons`. Only shown widgets are read, and a list view reports the rows it has generated, which are the ones on screen. A client that draws `blocks` falls back to `message` when they are absent, as they are from a plugin built before them.
 
+`buttons` holds only the dialog's answers. A column heading, a list row's widgets, an expander, a link, a picker's menu button and the window's title bar buttons are never buttons, so the Save Content prompt reports Save Selected, Don't Save and Cancel and nothing else. What a person fills in before answering is `form`, from `editor(list_dialogs)`, the status file, the prompt and the events:
+
+- `tables`: each list or tree view, with its visible `columns` and `rows` of `{ id, cells, checked, enabled }`. `checked` is null for a row without a checkbox. A row's `id` is its cells joined with ` | `, with ` #2`, ` #3` added to rows that show the same cells.
+- `checkboxes`: each checkbox outside a table and outside a column header, as `{ id, label, checked, enabled }`, where `id` is the label made unique the same way.
+- `textFields` and `combos`, by `index`. A combo's `options` are listed by `editor(list_dialogs)` and left out of the status file.
+
+`editor(respond_to_dialog)` takes `set` to change them in the same call as the press: `[{ row, checked }, { checkbox, checked }, { textField, text }, { combo, option }]`. Each row and checkbox is read back under `setApplied`, one that does not take stops the call before any button is pressed, and a row id the dialog no longer has refuses the call with its current `form`. A daemon extension answers a prompt the same way, with `content.set` beside `content.button`.
+
 ### Native Windows dialogs
 
 Some prompts never reach Slate: the RHI's "GPU Crashed or D3D Device Removed" box, assert and ensure boxes, and the startup "modules are missing, rebuild them now?" prompt are plain Win32 windows of the editor process. While one is up the bridge cannot answer anything, so ue-mcp reads them from outside the editor: a window scan lists each one's title, text and buttons from its own child controls, and ties it to the project by the `.uproject` on the editor's command line. A dialog of another project's editor is never counted.
@@ -202,6 +223,18 @@ Who starts playtest runs (`pie(action="script_run")` and `pie(action="script_rep
 | unset | Each client decides. |
 
 Set it with `npx ue-mcp playtest mode <manual|automatic>`. Add `--editor <name>` to scope it to one project; `clear` clears it. A project's setting wins over the user one. A daemon extension reads and sets it through `api.modes` (feature `modes.playtest`); its own `api.callAction` calls are not refused, so it applies its own rule.
+
+### Skills folder
+
+`init`, `deploy` and `plugin install` put ue-mcp's skills and every plugin's into `.claude/skills/`, the folder Claude Code reads. To keep one copy for every agent in the Agent Skills folder instead, set the folder in `ue-mcp.yml` (or per machine in `ue-mcp.local.yml`):
+
+```yaml
+ue-mcp:
+  skills:
+    dir: .agents/skills
+```
+
+The path is relative to the project and must stay inside it. Claude Code still reads only `.claude/skills`, so link that folder to the one you chose. Ownership in `.ue-mcp/skills.json` follows the configured folder. A skill that differs from the packaged copy only in its line endings, as a checkout that converts them leaves it, counts as current and is not rewritten.
 
 ### User-machine state (`~/.ue-mcp/`)
 
@@ -230,6 +263,19 @@ plugins:
 
 `npx ue-mcp plugin install <name>` adds the entry and installs the package into the project's `node_modules/`. Plugins load when the server starts, so restart your MCP client after a change. `plugins(action="list")` and `plugins(action="describe", name="<package>")` show what loaded. [Using plugins](plugins-using.md) covers validation, ordering, host UE plugin dependencies and flow groups; [Plugins](plugins.md) is the author contract.
 
+## Sources
+
+The `sources:` key in `ue-mcp.yml` borrows the tasks and flows of another project's `ue-mcp.yml`, from a git repository or a folder, addressed as `<source>:<name>`:
+
+```yaml
+sources:
+  studio:
+    github: acme/studio-flows
+    tag: v1.4.0
+```
+
+Git sources are pinned in `ue-mcp-sources.lock`, which you commit, and fetched into `.ue-mcp/sources/`, which `init` git-ignores. A `path` source in `ue-mcp.local.yml` replaces a shared one on your machine. Sources load when the server starts. Adding one means trusting its authors. [Sources](config-file.md#sources) covers pins, overrides, `${path...}` and the lockfile.
+
 ## Context strategy (full, lean, micro)
 
 Everything the server sends at session start (the `initialize` instructions plus the whole `tools/list` payload of names, descriptions and parameter schemas) is the "context tax". Three strategies trade that seed cost against discovery round trips.
@@ -237,12 +283,12 @@ Everything the server sends at session start (the `initialize` instructions plus
 | Strategy | Seed | What's advertised | Cost to use |
 |----------|------|-------------------|-------------|
 | **`micro`** (default) | <!-- tax:micro -->~240<!-- /tax --> tokens | a single `tools` gateway (`guide`, `search`, `list_categories`, `describe`, `call`) fronting every category and the flows | discovery for everything |
-| **`lean`** | <!-- tax:lean -->~32k<!-- /tax --> tokens | the <!-- count:tools -->31<!-- /count --> category tools with their `action` enums and a one-line summary each; a `catalog` tool (`search` / `describe` / `list_categories`) and a per-category `describe` action serve the signatures | about one round trip to learn a category |
-| **`full`** | <!-- tax:full -->~90k<!-- /tax --> tokens | the <!-- count:tools -->31<!-- /count --> category tools, each with one signature line per action inline | no discovery calls |
+| **`lean`** | <!-- tax:lean -->~39k<!-- /tax --> tokens | the <!-- count:tools -->32<!-- /count --> category tools with their `action` enums and a one-line summary each; a `catalog` tool (`search` / `describe` / `list_categories`) and a per-category `describe` action serve the signatures | about one round trip to learn a category |
+| **`full`** | <!-- tax:full -->~112k<!-- /tax --> tokens | the <!-- count:tools -->32<!-- /count --> category tools, each with one signature line per action inline | no discovery calls |
 
-On demand, micro's `describe` of the largest category (a page of signatures) costs <!-- tax:describe -->~1.5k<!-- /tax --> tokens and a default `search` <!-- tax:search -->~520<!-- /tax -->.
+On demand, micro's `describe` of the largest category (a page of signatures) costs <!-- tax:describe -->~1.5k<!-- /tax --> tokens and a default `search` <!-- tax:search -->~550<!-- /tax -->.
 
-The figures include the <!-- count:nativeToolActions -->2191<!-- /count --> wrapped Epic tools, which are declared in the package, and are measured hermetically (throwaway project, no editor) by `npm run context-tax`, which stamps them into these docs. Set `ANTHROPIC_API_KEY` for exact token counts instead of the chars/4 estimate. The `context-tax` release gate (`node scripts/check-release-gates.mjs context-tax`) fails the build when a seed exceeds its budget: micro <!-- tax:microBudget -->~5.0k<!-- /tax -->, lean <!-- tax:leanBudget -->~36k<!-- /tax -->, full <!-- tax:fullBudget -->~100k<!-- /tax -->, a category describe <!-- tax:describeBudget -->~2.0k<!-- /tax --> and a search <!-- tax:searchBudget -->~1.0k<!-- /tax -->. It also fails when the default seed costs more than the tool-search surface of Unreal Engine 5.9's own ModelContextProtocol plugin (`list_toolsets`, `describe_toolset`, `call_tool`), measured the same way from a reconstruction of its source in `tests/fixtures/engine-tool-search-surface.mjs`.
+The figures include the <!-- count:nativeToolActions -->2705<!-- /count --> wrapped Epic tools, which are declared in the package, and are measured hermetically (throwaway project, no editor) by `npm run context-tax`, which stamps them into these docs. Set `ANTHROPIC_API_KEY` for exact token counts instead of the chars/4 estimate. The `context-tax` release gate (`node scripts/check-release-gates.mjs context-tax`) fails the build when a seed exceeds its budget: micro <!-- tax:microBudget -->~5.0k<!-- /tax -->, lean <!-- tax:leanBudget -->~44k<!-- /tax -->, full <!-- tax:fullBudget -->~125k<!-- /tax -->, a category describe <!-- tax:describeBudget -->~2.0k<!-- /tax --> and a search <!-- tax:searchBudget -->~1.0k<!-- /tax -->. It also fails when the default seed costs more than the tool-search surface of Unreal Engine 5.9's own ModelContextProtocol plugin (`list_toolsets`, `describe_toolset`, `call_tool`), measured the same way from a reconstruction of its source in `tests/fixtures/engine-tool-search-surface.mjs`.
 ### Calls, signatures and validation
 
 Every category tool takes `action` and `args`: `level(action="place_actor", args={actorClass: "PointLight", location: {x: 0, y: 0, z: 100}})`. Parameters sent flat beside `action` are also accepted. A call is read as flat when anything other than `args` and the routing parameters (`timeoutMs`, `select`, `omit`, `editor`, `toEditor`) is at the top level, so a category's own `args` parameter (`editor(invoke_function)`'s function arguments) keeps its meaning.
@@ -298,7 +344,7 @@ A client entry launching `ue-mcp@latest` against a project whose binary bridge c
 | `npx ue-mcp daemon run` | Run the daemon in the foreground. |
 | `npx ue-mcp daemon open` | Print the URL of the client UI it serves, if one is installed. `--browser` opens it. |
 | `npx ue-mcp install <name> [project]` | Install by name, for example `npx ue-mcp install studio` for [Studio](studio.md) or `npx ue-mcp install anthropic` for the [flow model provider](flows.md#agent-steps). It is `extension install` with the name looked up in the install index, `install-index.json` in the ue-mcp repository, read from its main branch at install time, so everything below applies. |
-| `npx ue-mcp extension install <source> [--sha256 <hex>] [project]` | Install a daemon extension into `~/.ue-mcp/extensions/<name>@<version>/`, record the project at that version, and restart the project's daemon to load it. The source is a name `install` knows, a zip, a URL with its SHA-256, or a release manifest (`.json` with `url` and `sha256`). A manifest can also name an editor plugin: `pluginChannel` is the URL of a `plugin.json` listing one build per engine, each with its `url` and `sha256`, and `pluginMin` the oldest version that works. Then a project that is not set up for ue-mcp is set up as `init --yes --install binary` would, and the build for the project's engine is verified and put in its `Plugins/` folder and enabled in its `.uproject`. Versions sit side by side: each project loads the version it records. `extension use <name> <version> [project]` moves a project to an installed version, `extension list [project]` shows every installed version and the one the project records, and `extension remove <name>` removes every version. A version no project records is removed on the next install. |
+| `npx ue-mcp extension install <source> [--sha256 <hex>] [project]` | Install a daemon extension into `~/.ue-mcp/extensions/<name>@<version>/`, record the project at that version, and restart the project's daemon to load it. The source is a name `install` knows, a zip, a URL with its SHA-256, or a release manifest (`.json` with `url` and `sha256`). A manifest can also name an editor plugin: `pluginChannel` is the URL of a `plugin.json` listing one build per engine, each with its `url` and `sha256`, and `pluginMin` the oldest version that works. Then a project that is not set up for ue-mcp is set up as `init --yes --install binary` would (`--bridge source` or `--bridge both` picks another install mode, and switches a bridge already installed in another), and the build for the project's engine is verified and put in its `Plugins/` folder and enabled in its `.uproject`. Versions sit side by side: each project loads the version it records. `extension use <name> <version> [project]` moves a project to an installed version, `extension list [project]` shows every installed version and the one the project records, and `extension remove <name>` removes every version. A version no project records is removed on the next install. |
 
 The daemon listens on 127.0.0.1 only, and every request needs the token in `~/.ue-mcp/daemons/<key>.json`, which only your user can read.
 
@@ -309,9 +355,11 @@ ue-mcp:
     openBrowserOnCrash: false    # open the client UI in your browser when the editor crashes
 ```
 
-A call that still cannot reach the editor says why it last went away. The daemon's event stream (`GET /v1/events`) carries `call.started` and `call.finished` for every MCP call from every client, named by the client, with the category, action, duration and outcome. It also carries `dialog.opened`, `dialog.updated`, `dialog.answered`, `dialog.delegated` and `dialog.closed`, and the progress of every PIE test script run: `script.run_started`, `script.step_started`, `script.step_passed`, `script.step_failed`, `script.verdict_requested`, `script.verdict` and `script.run_finished`. [Test scripts](pie-scripts.md#daemon-events) lists their payloads.
+A call that still cannot reach the editor says why it last went away. The daemon's event stream (`GET /v1/events`) carries `call.started` and `call.finished` for every MCP call from every client, named by the client, with the category, action, duration and outcome. It also carries `dialog.opened`, `dialog.updated`, `dialog.answered`, `dialog.delegated` and `dialog.closed`. Play sessions appear as `pie.started`, `pie.paused`, `pie.resumed` and `pie.ended`, including a session started with the editor's own Play button, each carrying `editor`, `simulate` and `at`. Each time an editor attaches, the daemon reads the session state and publishes it with `resync: true` (and `paused` while playing), so a client that missed events while the editor was away is corrected.
 
 The daemon also manages the project's plugins over HTTP. `GET /v1/plugins` lists the plugins `ue-mcp.yml` declares with their version, status and categories, and `GET /v1/plugins/catalog` lists the registry's published plugins. `POST /v1/plugins/install` (`{ name, version? }`), `POST /v1/plugins/update` (`{ name? }`) and `POST /v1/plugins/uninstall` (`{ name }`) run the same code as the `ue-mcp plugin` commands, in the daemon, one at a time, answer with the lines the command would print (`output`), and publish `plugins.changed` on the event stream. A change takes effect when the server restarts.
+
+`GET /v1/plugins/ui` lists the views and row buttons the loaded plugins ship, `GET /v1/plugins/ui/view?uri=` serves one view, and `POST /v1/plugins/ui/call` runs a view's call to its own plugin's `app` actions. `plugins.ui.changed` on the event stream says to read the list again. The daemon serves the sandbox proxy page that web hosts render views in from a second listener on 127.0.0.1, on its own port and therefore its own origin; the list names its URL.
 
 Categories and Unreal toolsets switch over HTTP too, through the same project actions an MCP client calls, so the answer and the refusals are the same and every connected client is re-advertised. `GET /v1/tools` is `list_categories`, `POST /v1/tools/categories` (`{ category, enabled, scope?, editor? }`) is `set_category_enabled`, `POST /v1/tools/toolsets` (`{ toolsets, enabled, editor? }`) is `set_toolset_enabled`, and `GET /v1/leases` is `list_leases`. A refusal comes back as `{ error, code }`. `/v1/health` lists the `tools.categories` and `leases` features, and the event stream carries `leases.released` when a disconnecting session gives its leases up.
 
@@ -381,7 +429,7 @@ A minute after it starts, and every six hours, the daemon looks for a newer rele
 
 Unreal rebuilds a module on start only when its DLL is missing, never when its source is newer, so ue-mcp always builds a source update itself. An owed build shows as `plugin.pendingBuild` in `GET /v1/install`, and `POST /v1/editor/rebuild` stops the editor, builds, and starts it again only when the build passed; a failed step carries `reason`. Running `ue-mcp update --apply-only` again with the editor down also finishes an owed build.
 
-Each step is reported as `update.staged`, `update.building`, `update.applied` or `update.failed`. A downloaded archive is installed only when the release manifest lists it with a matching SHA-256, and source is never written over a binary install. `UE_MCP_DISABLE_UPDATE_CHECK=1` turns the periodic check off, here and in the server.
+Each step is reported as `update.staged`, `update.building`, `update.applied` or `update.failed`. A downloaded archive is installed only when the release manifest lists it with a matching SHA-256 and its modules were built for the project's engine build. When they were built for another build of the same engine version, a machine with a C++ toolchain gets the bridge source with its build owed, reported as `sourceFallback` on the result, and one without gets an error naming both builds. Apart from that fallback, source is never written over a binary install. `GET /v1/install` reports a bridge built for another engine build as the problem `bridge_engine_mismatch`, with `action: "rebuild"` (see [Troubleshooting](troubleshooting.md#the-bridge-was-built-for-a-different-engine-build)). `UE_MCP_DISABLE_UPDATE_CHECK=1` turns the periodic check off, here and in the server.
 
 ## Bridge Connection
 
@@ -512,6 +560,7 @@ Run `npx ue-mcp <command> --help` for a command's flags.
 | `npx ue-mcp resolve <issue>` | Fetch a feedback issue, branch, hand it to Claude Code to implement, open a PR. See [Development](development.md#resolving-an-issue-with-claude-code). |
 | `npx ue-mcp flow <list\|plan\|run> [name] [--param key=value] [--skip <step>] [--rollback-on-failure] [--json]` | List, plan or run the project's [flows](flows.md#from-a-terminal) in their own process. |
 | `npx ue-mcp plugin <install\|uninstall\|update\|list\|config\|create\|publish\|check-skills\|record-specs>` | Install, configure, create and publish plugins. See [Using plugins](plugins-using.md) and [Plugins](plugins.md). |
+| `npx ue-mcp sources <list\|update> [name] [--frozen] [--json]` | List the project's [sources](config-file.md#sources), or resolve its git sources again and write `ue-mcp-sources.lock`. `--frozen` fails on a missing or stale lockfile entry, for CI. |
 | `npx ue-mcp version` | Print the installed version. |
 
 Every command that acts on a project accepts `--editor <name-or-path>`. See [Several Editors From One Server](#several-editors-from-one-server).
@@ -599,7 +648,9 @@ Each wins over the matching config key. The full list, with the ones tests and s
 | `UE_MCP_INSTALL_INDEX` | A JSON file or http(s) URL of the names `ue-mcp install` knows, `{ "<name>": { "title": "...", "manifest": "<url>" } }`, replacing the published index. `{version}` in a manifest URL is the installed ue-mcp version |
 | `UE_MCP_RECENT_PROJECTS_DIR` | The folder `ue-mcp projects` reads Unreal's recent-project lists from. Unset means `%LOCALAPPDATA%\UnrealEngine` on Windows |
 | `UE_MCP_DISABLE_UPDATE_CHECK` | `1` skips the check for a newer release |
+| `UE_MCP_HUB_HEADLESS` | `0` turns off the Playtest Hub's own hidden editor, so every run plays on the open editor |
 | `UE_MCP_DAEMON_IDLE_MS` | How long an idle daemon waits before exiting |
+| `UE_MCP_PARENT_SESSION` | The daemon session id of the agent that started this client, so a subagent with its own connection is attributed to it |
 | `UE_MCP_DAEMON_DIR`, `UE_MCP_EXTENSIONS_DIR`, `UE_MCP_PENDING_DIR`, `UE_MCP_AUTH_DIR` | Move the daemon, extension, deferred-feedback and token directories |
 | `UE_MCP_PUBLISH_TOKEN` | Registry publish token for CI, over the one `ue-mcp login` cached |
 | `UE_MCP_AUTH_URL` | Origin `ue-mcp login` signs in through. Unset means `https://accounts.ue-mcp.com`, falling back to the registry when that host cannot be reached |

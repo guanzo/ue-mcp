@@ -1,3 +1,7 @@
+---
+description: "Authoring and editing animation through Control Rig and Sequencer: engine compatibility, IK and retarget context, the authoring loop and validation."
+---
+
 # Native Control Rig Animation
 
 UE-MCP authors and edits animation through Unreal's Control Rig and Sequencer.
@@ -390,6 +394,29 @@ key. The rest of the Sequencer bake options are accepted too: `curveInterpolatio
 To bake a skeletal mesh binding of any LevelSequence, not only an edit
 session, use `bake_sequence_animation` with `bindingTag`, `bindingGuid` or
 `bindingName`. It takes the same options and the same retarget source default.
+
+## Editing the rig itself
+
+- `add_control_rig_node` adds a RigVM unit node by struct path or name and
+  returns its pins, each with the `pinPath` the next two actions take.
+- `set_control_rig_pin_default` sets a pin's default value from export text,
+  such as `(Type=Bone,Name="spine_01")` for a rig element key, and returns a
+  rollback.
+- `link_control_rig_pins` links an output pin to an input pin, and refuses a
+  missing pin or a type mismatch with nothing changed.
+- `set_control_rig_hierarchy_from_asset` imports the bones from another
+  Skeleton or SkeletalMesh, so a rig can move to a new skeleton without being
+  rebuilt. `clearBones` removes the old bones first.
+
+## Measuring and dumping animation
+
+- `measure_pose` computes distances, relative yaws and lateral offsets
+  between bones over a clip's timeline, in component space, with min, max and
+  mean per measure.
+- `dump_bone_poses` writes every bone at every frame of many AnimSequences to
+  one JSON file, or to a float32 file with a JSON manifest beside it.
+- `editor.dump_sequence_keys` writes every key of every channel of many Level
+  Sequences to one JSON file, Control Rig channels included.
 
 ## Validation
 

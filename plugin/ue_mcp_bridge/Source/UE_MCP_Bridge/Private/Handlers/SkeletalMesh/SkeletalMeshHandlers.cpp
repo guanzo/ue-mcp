@@ -2,6 +2,7 @@
 
 #include "HandlerRegistry.h"
 #include "HandlerUtils.h"
+#include "HandlerSkinSection.h"
 #include "SkeletalMeshVertexRead.h"
 
 #include "Engine/SkeletalMesh.h"
@@ -689,6 +690,13 @@ void FSkeletalMeshHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("read_skeletal_mesh_build_settings"), &ReadBuildSettings, {
 		SpecAssetPath, SpecBuildLodIndex, SpecAllLods,
 	});
+	Registry.RegisterHandlerWithTimeout(TEXT("set_skeletal_mesh_build_settings"), &SetBuildSettings, 300.0f, {
+		SpecAssetPath,
+		MCPParam::Optional(TEXT("settings"), EType::Object, TEXT("Build settings to write by FSkeletalMeshBuildSettings name, with or without the b prefix: bRecomputeNormals, bRecomputeTangents, bUseMikkTSpace, bComputeWeightedNormals, bRemoveDegenerates, thresholdPosition and the rest read_skeletal_mesh_build_settings lists")),
+		MCPParam::Optional(TEXT("lodSettings"), EType::Array, TEXT("Per-LOD settings instead: [{lodIndex, settings}]; not with settings")).Items(EType::Object),
+		SpecBuildLodIndex, SpecAllLods,
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh (default true)")).Default(true),
+	}, MCPSpec::ExactlyOne({ { TEXT("settings") }, { TEXT("lodSettings") } }));
 	Registry.RegisterHandler(TEXT("read_skeletal_mesh_skin_weights"), &ReadSkinWeights, {
 		SpecAssetPath,
 		MCPParam::Required(TEXT("vertexIndices"), EType::Array, TEXT("Source MeshDescription vertex IDs to read (1-256)")).Items(EType::Integer),
@@ -752,17 +760,113 @@ void FSkeletalMeshHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		SpecSkinLodIndex, SpecProfileName,
 		MCPParam::Optional(TEXT("restoreRawWeights"), EType::Boolean, TEXT("Rollback payloads only: restore the exact uint16 rawWeight values")),
 	});
+	// Garment fitting over whole sections (#2175, #2176). No 256-vertex cap: a
+	// selection is a render section or any number of source vertex IDs.
+	const FMCPParamSpec SpecSectionIndex = MCPParam::Optional(TEXT("sectionIndex"), EType::Integer, TEXT("Render section whose source vertices to select; not with vertexIds"));
+	const FMCPParamSpec SpecVertexIds = MCPParam::Optional(TEXT("vertexIds"), EType::Array, TEXT("Source vertex IDs to select, any number; not with sectionIndex")).Items(EType::Integer);
+	const FMCPParamSpec SpecBoneGroups = MCPParam::Optional(TEXT("boneGroups"), EType::Array, TEXT("Named bone sets to total, such as arms, at most 64")).Items(EType::Object).WithFields({
+		MCPParam::RequiredField(TEXT("name"), EType::String, TEXT("Group name, unique")),
+		MCPParam::RequiredField(TEXT("bones"), EType::Array, TEXT("Bones in the group")).Items(EType::String),
+		MCPParam::OptionalField(TEXT("includeChildBones"), EType::Boolean, TEXT("Also count every bone below each named bone (default false)")),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("read_skeletal_mesh_weight_report"), &ReadWeightReport, 300.0f, {
+		SpecAssetPath, SpecSectionIndex, SpecVertexIds, SpecBoneGroups, SpecSkinLodIndex, SpecProfileName,
+		MCPParam::Optional(TEXT("box"), EType::Object, TEXT("Keep only selected vertices whose bind-pose position is inside {min: {x,y,z}, max: {x,y,z}}, in the mesh's component space (cm)")).WithFields({
+			MCPParam::RequiredField(TEXT("min"), EType::Vec3, TEXT("Box minimum (cm)")),
+			MCPParam::RequiredField(TEXT("max"), EType::Vec3, TEXT("Box maximum (cm)")),
+		}),
+		MCPParam::Optional(TEXT("jointBands"), EType::Object, TEXT("{joint, from?: -12, to?: 12, step?: 2, radius?}: the share on the joint's bone and below it in bands of cm along the limb from the joint, with the top other bones per band")),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("restrict_skeletal_mesh_influences"), &RestrictInfluences, 600.0f, {
+		SpecAssetPath, SpecSectionIndex, SpecVertexIds,
+		MCPParam::Required(TEXT("allowedBones"), EType::Array, TEXT("The only bones the selected vertices may stay weighted to")).Items(EType::String),
+		MCPParam::Optional(TEXT("includeChildBones"), EType::Boolean, TEXT("Also allow every bone below each allowed bone (default false)")),
+		MCPParam::Optional(TEXT("removedWeight"), EType::String, TEXT("Where weight on other bones goes: nearestAncestor, the closest allowed bone up the hierarchy (default), or proportional, spread over the vertex's remaining allowed weights")).Enum({ TEXT("nearestAncestor"), TEXT("proportional") }),
+		SpecBoneGroups, SpecSkinLodIndex, SpecProfileName,
+		MCPSharedParam::DryRun().Describe(TEXT("Report how many vertices would change and the current shares without writing")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
+	}, MCPSpec::ExactlyOne({ { TEXT("sectionIndex") }, { TEXT("vertexIds") } }));
+	Registry.RegisterHandlerWithTimeout(TEXT("restore_skeletal_mesh_snapshot"), &RestoreSnapshot, 600.0f, {
+		MCPParam::Required(TEXT("snapshotPath"), EType::String, TEXT("Snapshot file a garment edit wrote, as its rollback names it")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
+	});
+	const FMCPParamSpec SpecMeshPath = MCPParam::Required(TEXT("skeletalMeshPath"), EType::String, TEXT("SkeletalMesh asset path"));
+	const FMCPParamSpec SpecGarmentSection = MCPParam::Required(TEXT("garmentSection"), EType::Integer, TEXT("Render section of the garment"));
+	const FMCPParamSpec SpecBodySections = MCPParam::Required(TEXT("bodySections"), EType::Array, TEXT("Render sections of the body the garment must stay outside")).Items(EType::Integer);
+	Registry.RegisterHandlerWithTimeout(TEXT("measure_section_penetration"), &MeasureSectionPenetration, 300.0f, {
+		SpecMeshPath, SpecGarmentSection, SpecBodySections,
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")),
+		MCPParam::Optional(TEXT("animationPath"), EType::String, TEXT("AnimSequence to pose both sections with; omit for the reference pose")),
+		MCPParam::Optional(TEXT("time"), EType::Number, TEXT("Seconds into animationPath (default 0)")),
+		MCPParam::Optional(TEXT("offset"), EType::Number, TEXT("First penetrating vertex to list, deepest first (default 0)")),
+		MCPParam::Optional(TEXT("limit"), EType::Integer, TEXT("Penetrating vertices to list, 0 to 20000 (default 100)")),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("offset_section_outward"), &OffsetSectionOutward, 600.0f, {
+		SpecMeshPath, SpecGarmentSection, SpecBodySections,
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")),
+		MCPParam::Optional(TEXT("clearance"), EType::Number, TEXT("Gap to leave between garment and body, in cm, 0 to 50 (default 0.5)")),
+		MCPParam::Optional(TEXT("smoothingIterations"), EType::Integer, TEXT("Passes that spread each move to its garment neighbours, 0 to 20 (default 2)")),
+		MCPParam::Optional(TEXT("maxIterations"), EType::Number, TEXT("Measure and offset rounds before giving up, 1 to 20 (default 6)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Measure and plan the move without writing")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
+	});
+	// Double-walled garments and the single-layer proxy cloth simulates in their place (#2180).
+	const FMCPParamSpec SpecMaxGap = MCPParam::Optional(TEXT("maxGapCm"), EType::Number, TEXT("Farthest apart two layers can be and still count as one double wall, in cm, above 0 and at most 50 (default 2)"));
+	const FMCPParamSpec SpecOpposition = MCPParam::Optional(TEXT("minOpposition"), EType::Number, TEXT("How opposed the two layers' normals must be, 0 to 1, as minus their dot product (default 0.5)"));
+	Registry.RegisterHandlerWithTimeout(TEXT("measure_section_layers"), &MeasureSectionLayers, 300.0f, {
+		SpecMeshPath, SpecGarmentSection, SpecMaxGap, SpecOpposition,
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")),
+		MCPParam::Optional(TEXT("includeVertexIds"), EType::Boolean, TEXT("List the outer, inner and single-walled vertex IDs (default true)")),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("build_garment_proxy_section"), &BuildGarmentProxySection, 600.0f, {
+		SpecMeshPath, SpecGarmentSection, SpecMaxGap, SpecOpposition,
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")),
+		MCPParam::Optional(TEXT("targetEdgeLengthCm"), EType::Number, TEXT("Edge length the sheet is remeshed to, 0.1 to 100 cm (default the garment's longest side / 40, clamped to 0.5 to 8)")),
+		MCPParam::Optional(TEXT("maxHolePerimeterCm"), EType::Number, TEXT("Holes with a shorter perimeter are filled; longer ones are openings (neck, arms, hem) and are kept (default 8 x targetEdgeLengthCm)")),
+		MCPParam::Optional(TEXT("boundarySmoothingIterations"), EType::Integer, TEXT("Smoothing passes over each opening's outline, 0 to 50 (default 3)")),
+		MCPParam::Optional(TEXT("inwardOffsetCm"), EType::Number, TEXT("How far inside the garment's outer surface the sheet sits, 0 to 10 cm (default 0.1)")),
+		MCPParam::Optional(TEXT("bodySections"), EType::Array, TEXT("Render sections of the body; when given, sheet vertices inside them count against maxPenetratingVertices")).Items(EType::Integer),
+		MCPParam::Optional(TEXT("maxDoubleWalledShare"), EType::Number, TEXT("Refuse when more of the sheet than this is still double-walled, 0 to 1 (default 0)")),
+		MCPParam::Optional(TEXT("minCoverage"), EType::Number, TEXT("Refuse when the sheet covers less of the garment's surface than this, 0 to 1 (default 0.95)")),
+		MCPParam::Optional(TEXT("minTriangleAngleDegrees"), EType::Number, TEXT("Refuse when any sheet triangle has a smaller angle, 0 to 60 (default 10)")),
+		MCPParam::Optional(TEXT("maxEdgeLengthSpread"), EType::Number, TEXT("Refuse when the edge lengths' standard deviation over their mean is above this (default 0.45)")),
+		MCPParam::Optional(TEXT("maxBoundaryDeviationCm"), EType::Number, TEXT("Refuse when the sheet's outline strays farther than this from the garment's (default 1.5 x targetEdgeLengthCm)")),
+		MCPParam::Optional(TEXT("maxSelfIntersections"), EType::Integer, TEXT("Refuse when more pairs of sheet triangles cross than this (default 0)")),
+		MCPParam::Optional(TEXT("maxPenetratingVertices"), EType::Integer, TEXT("With bodySections, refuse when more sheet vertices than this are inside the body (default 0)")),
+		MCPParam::Optional(TEXT("materialSlotName"), EType::String, TEXT("Material slot of the new section (default <garment slot>_Proxy); must not exist yet")),
+		MCPSharedParam::DryRun().Describe(TEXT("Build and validate the sheet and return its quality report without writing")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("remove_skeletal_mesh_section"), &RemoveSkeletalMeshSection, 600.0f, {
+		SpecMeshPath,
+		MCPParam::Required(TEXT("sectionIndex"), EType::Integer, TEXT("Render section whose geometry to delete from the source LOD")),
+		MCPParam::Optional(TEXT("lodIndex"), EType::Integer, TEXT("Source LOD (default 0)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
+	});
+	Registry.RegisterHandlerWithTimeout(TEXT("fit_rigged_mesh_to_skeleton"), &FitRiggedMeshToSkeleton, 600.0f, {
+		MCPParam::Required(TEXT("sourceFile"), EType::String, TEXT("Rigged character to fit: a .glb, .gltf or .fbx file whose bone names match referenceMesh's")),
+		MCPParam::Required(TEXT("referenceMesh"), EType::String, TEXT("SkeletalMesh on targetSkeleton whose bone hierarchy, frames and height the fit takes")),
+		MCPParam::Required(TEXT("targetSkeleton"), EType::String, TEXT("Skeleton asset the new meshes use; it must hold every bone of referenceMesh")),
+		MCPParam::Optional(TEXT("targetHeight"), EType::Any, TEXT("Height of the fitted character: \"match\" for referenceMesh's height (default), \"source\" for the file's own, or a height in cm")),
+		MCPParam::Optional(TEXT("pieceNodes"), EType::Object, TEXT("Map from each output piece name to the file's mesh node names (or material slot names) it holds; omit for one mesh named after the file")),
+		MCPParam::Required(TEXT("destination"), EType::String, TEXT("Content folder the meshes and their materials are written to, such as /Game/Characters/Boy")),
+		MCPParam::Optional(TEXT("namePrefix"), EType::String, TEXT("Prefix of each mesh's asset name, before the piece name (default SKM_)")),
+		MCPParam::Optional(TEXT("replaceExisting"), EType::Boolean, TEXT("Replace a mesh already at an output path when nothing references it (default false)")).Default(false),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the new meshes and materials (default true)")).Default(true),
+	});
 	Registry.RegisterHandlerWithTimeout(TEXT("transform_skinned_part"), &TransformSkinnedPart, 600.0f, {
 		SpecAssetPath,
 		MCPParam::Required(TEXT("boneName"), EType::String, TEXT("Bone to move; every vertex skinned to it or to a bone below it moves by its weight")),
 		MCPParam::Optional(TEXT("translation"), EType::Vec3, TEXT("Offset in space's axes (cm)")),
 		MCPParam::Optional(TEXT("rotation"), EType::Rotator, TEXT("Rotation about the bone's origin, in space's axes (degrees)")),
-		MCPParam::Optional(TEXT("space"), EType::String, TEXT("Axes of translation and rotation: the bone's bind-pose frame (default) or the mesh's component space")).Enum({ TEXT("bone"), TEXT("component") }),
+		MCPParam::Optional(TEXT("scaleFactor"), EType::Vec3, TEXT("Scale about the bone's origin along space's axes, a number for uniform or {x,y,z}; applied before rotation and translation. Requires moveBone=false")).Or(EType::Number),
+		MCPParam::Optional(TEXT("space"), EType::String, TEXT("Axes of translation, rotation and scale: the bone's bind-pose frame (default) or the mesh's component space")).Enum({ TEXT("bone"), TEXT("component") }),
 		MCPParam::Optional(TEXT("moveBone"), EType::Boolean, TEXT("Move the bone's reference pose with its vertices (default true); false moves only the vertices")),
+		MCPParam::Optional(TEXT("allVertices"), EType::Boolean, TEXT("Move every vertex of the selected LODs at full weight, whatever it is skinned to (default false)")),
 		MCPParam::Optional(TEXT("lods"), EType::Array, TEXT("LOD indices whose source vertices move (default every LOD); generated LODs follow their base LOD")).Items(EType::Integer),
 		MCPSharedParam::DryRun().Describe(TEXT("Validate every LOD and report what would move without writing anything")),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh after the rebuild (default true)")).Default(true),
-	}, MCPSpec::AtLeastOne({ { TEXT("translation") }, { TEXT("rotation") } }));
+	}, MCPSpec::AtLeastOne({ { TEXT("translation") }, { TEXT("rotation") }, { TEXT("scaleFactor") } }));
 	Registry.RegisterHandlerWithTimeout(TEXT("generate_skeletal_mesh_lods"), &GenerateSkeletalMeshLods, 600.0f, {
 		MCPParam::Optional(TEXT("assetPath"), EType::String, TEXT("One SkeletalMesh")),
 		MCPParam::Optional(TEXT("assetPaths"), EType::Array, TEXT("SkeletalMeshes, at most 500")).Items(EType::String),
@@ -775,6 +879,15 @@ void FSkeletalMeshHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPSharedParam::DryRun().Describe(TEXT("Report each mesh's LODs and what would happen without changing anything")),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save each changed mesh (default true)")).Default(true),
 	}, MCPSpec::ExactlyOne({ { TEXT("assetPath") }, { TEXT("assetPaths") }, { TEXT("directory") } }));
+	Registry.RegisterHandlerWithTimeout(TEXT("regenerate_skeletal_lods"), &RegenerateSkeletalLods, 600.0f, {
+		SpecAssetPath,
+		MCPParam::Optional(TEXT("shares"), EType::Array, TEXT("Fraction of LOD 0's triangles each LOD after it keeps, one value above 0 and at most 1 per LOD; more values than the mesh has LODs adds LODs (default halves per existing LOD: 0.5, 0.25, ...)")).Items(EType::Number),
+		MCPParam::Optional(TEXT("method"), EType::String, TEXT("Simplifier (default AttributeAware)")).Enum({ TEXT("StandardQEM"), TEXT("VolumePreserving"), TEXT("AttributeAware"), TEXT("AttributeAwareV2") }),
+		MCPParam::Optional(TEXT("preserveVertexPositions"), EType::Boolean, TEXT("Keep every remaining vertex at a position LOD 0 has, so small parts are not moved by collapses (default false)")),
+		MCPParam::Optional(TEXT("allowSeamCollapse"), EType::Boolean, TEXT("Let the simplifier collapse UV and normal seams (default true)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Report each LOD's target triangle count without changing anything")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the mesh (default true)")).Default(true),
+	});
 }
 
 TSharedPtr<FJsonValue> FSkeletalMeshHandlers::ReadSkinWeights(const TSharedPtr<FJsonObject>& Params)
@@ -1475,4 +1588,984 @@ TSharedPtr<FJsonValue> FSkeletalMeshHandlers::SetOptimizeForInstancing(const TSh
 	}
 	return MCPResult(Result);
 #endif // UE_MCP_HAS_5_8_API
+}
+
+// ---------------------------------------------------------------------------
+// set_skeletal_mesh_build_settings (#1816): write any of a LOD's build settings
+// (the LOD's Build Settings in the mesh editor), for instance to put back what a
+// re-import reset. Fields go by their FSkeletalMeshBuildSettings name, with or
+// without the b prefix, in camelCase or snake_case.
+// ---------------------------------------------------------------------------
+namespace MCPSkelBuildSettings
+{
+	FString Normalize(const FString& Name, bool bStripBoolPrefix)
+	{
+		FString Out = Name.Replace(TEXT("_"), TEXT("")).ToLower();
+		if (bStripBoolPrefix && Out.Len() > 1 && Out[0] == TEXT('b')) Out.RightChopInline(1);
+		return Out;
+	}
+
+	/** Write Fields onto Settings. False with Error on an unknown field or a bad value. */
+	bool Apply(const TSharedPtr<FJsonObject>& Fields, FSkeletalMeshBuildSettings& Settings, TArray<FString>& OutWritten, FString& Error)
+	{
+		UScriptStruct* Struct = FSkeletalMeshBuildSettings::StaticStruct();
+		for (const auto& Pair : Fields->Values)
+		{
+			FProperty* Match = nullptr;
+			const FString RawKey(*Pair.Key);
+			const FString Key = Normalize(RawKey, false);
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				const bool bIsBool = It->IsA<FBoolProperty>();
+				if (Normalize(It->GetName(), bIsBool) == Normalize(RawKey, bIsBool) || Normalize(It->GetName(), false) == Key) { Match = *It; break; }
+			}
+			if (!Match)
+			{
+				TArray<FString> Names;
+				for (TFieldIterator<FProperty> It(Struct); It; ++It) Names.Add(It->GetName());
+				Error = FString::Printf(TEXT("Unknown build setting '%s'. Settings: [%s]."), *Pair.Key, *FString::Join(Names, TEXT(", ")));
+				return false;
+			}
+			void* Address = Match->ContainerPtrToValuePtr<void>(&Settings);
+			if (FBoolProperty* Bool = CastField<FBoolProperty>(Match))
+			{
+				bool bValue = false;
+				if (!Pair.Value->TryGetBool(bValue)) { Error = FString::Printf(TEXT("%s takes true or false"), *Match->GetName()); return false; }
+				Bool->SetPropertyValue(Address, bValue);
+			}
+			else if (FNumericProperty* Number = CastField<FNumericProperty>(Match))
+			{
+				double Value = 0;
+				if (!Pair.Value->TryGetNumber(Value) || !FMath::IsFinite(Value) || Value < 0) { Error = FString::Printf(TEXT("%s takes a finite number of at least 0"), *Match->GetName()); return false; }
+				if (Number->IsFloatingPoint()) Number->SetFloatingPointPropertyValue(Address, Value);
+				else Number->SetIntPropertyValue(Address, (int64)FMath::RoundToDouble(Value));
+			}
+			else
+			{
+				Error = FString::Printf(TEXT("%s cannot be set here"), *Match->GetName());
+				return false;
+			}
+			OutWritten.AddUnique(Match->GetName());
+		}
+		return true;
+	}
+}
+
+TSharedPtr<FJsonValue> FSkeletalMeshHandlers::SetBuildSettings(const TSharedPtr<FJsonObject>& Params)
+{
+	MCPReadParamsAhead(Params, { TEXT("assetPath"), TEXT("settings"), TEXT("lodSettings"), TEXT("lodIndex"), TEXT("allLods"), TEXT("save") });
+	FString AssetPath;
+	if (auto Err = RequireString(Params, TEXT("assetPath"), AssetPath)) return Err;
+	const TSharedPtr<FJsonObject>* SettingsObject = nullptr;
+	const bool bHasSettings = TryGetObjectParam(Params, TEXT("settings"), SettingsObject) && SettingsObject;
+	const TArray<TSharedPtr<FJsonValue>>* LodsArray = nullptr;
+	const bool bHasLods = TryGetArrayParam(Params, TEXT("lodSettings"), LodsArray) && LodsArray;
+	const bool bSave = OptionalBool(Params, TEXT("save"), true);
+	if (bHasSettings == bHasLods)
+	{
+		return MCPError(TEXT("Pass settings (with lodIndex or allLods) or lodSettings [{lodIndex, settings}], not both."));
+	}
+
+	USkeletalMesh* Mesh = LoadAssetByPath<USkeletalMesh>(AssetPath);
+	if (!Mesh) return MCPError(FString::Printf(TEXT("SkeletalMesh not found: %s"), *AssetPath));
+	if (auto Blocked = MCPAssetWriteBlockedError(Mesh, Mesh->GetPathName(), TEXT("set skeletal mesh build settings"))) return Blocked;
+
+	// Each target LOD with the fields to write on it, all validated before the first write.
+	struct FPlan { int32 Index; FSkeletalMeshBuildSettings Before; FSkeletalMeshBuildSettings After; TArray<FString> Written; };
+	TArray<FPlan> Plans;
+	if (bHasSettings)
+	{
+		TArray<FTargetLod> Targets;
+		if (TSharedPtr<FJsonValue> Error = ResolveTargetLods(Params, Mesh, Targets)) return Error;
+		for (const FTargetLod& Target : Targets)
+		{
+			FPlan& Plan = Plans.Add_GetRef({ Target.Index, Target.Before, Target.Before, {} });
+			FString Error;
+			if (!MCPSkelBuildSettings::Apply(*SettingsObject, Plan.After, Plan.Written, Error)) return MCPError(Error);
+		}
+	}
+	else
+	{
+		for (int32 I = 0; I < LodsArray->Num(); ++I)
+		{
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			const TSharedPtr<FJsonObject>* Fields = nullptr;
+			double Index = -1;
+			if (!(*LodsArray)[I]->TryGetObject(Entry) || !(*Entry)->TryGetNumberField(TEXT("lodIndex"), Index) || !(*Entry)->TryGetObjectField(TEXT("settings"), Fields))
+				return MCPError(FString::Printf(TEXT("lods[%d] must be {lodIndex, settings}"), I));
+			const int32 Lod = (int32)Index;
+			if (Lod != Index || Lod < 0 || Lod >= Mesh->GetLODNum())
+				return MCPError(FString::Printf(TEXT("lods[%d].lodIndex %g is not one of this mesh's %d LODs"), I, Index, Mesh->GetLODNum()));
+			FSkeletalMeshBuildSettings Before;
+			USkeletalMeshEditorSubsystem::GetLodBuildSettings(Mesh, Lod, Before);
+			FPlan& Plan = Plans.Add_GetRef({ Lod, Before, Before, {} });
+			FString Error;
+			if (!MCPSkelBuildSettings::Apply(*Fields, Plan.After, Plan.Written, Error)) return MCPError(FString::Printf(TEXT("lods[%d]: %s"), I, *Error));
+		}
+	}
+
+	UScriptStruct* Struct = FSkeletalMeshBuildSettings::StaticStruct();
+	TArray<TSharedPtr<FJsonValue>> Lods, RollbackLods;
+	int32 Changed = 0;
+	for (FPlan& Plan : Plans)
+	{
+		const bool bDiffers = !Struct->CompareScriptStruct(&Plan.Before, &Plan.After, PPF_None);
+		if (bDiffers)
+		{
+			if (Changed == 0) Mesh->Modify();
+			++Changed;
+			USkeletalMeshEditorSubsystem::SetLodBuildSettings(Mesh, Plan.Index, Plan.After);
+			USkeletalMeshEditorSubsystem::GetLodBuildSettings(Mesh, Plan.Index, Plan.After);
+			auto Previous = MakeShared<FJsonObject>();
+			auto Full = SerializeBuildSettings(Plan.Before);
+			for (const FString& Name : Plan.Written)
+			{
+				// Serialized names drop nothing but the leading lower-case run; look the field up by normalized name.
+				for (const auto& Field : Full->Values)
+				{
+					const bool bBool = Field.Value->Type == EJson::Boolean;
+					const FString FieldKey(*Field.Key);
+					if (MCPSkelBuildSettings::Normalize(FieldKey, bBool) == MCPSkelBuildSettings::Normalize(Name, bBool)) Previous->SetField(FieldKey, Field.Value);
+				}
+			}
+			auto Entry = MakeShared<FJsonObject>();
+			Entry->SetNumberField(TEXT("lodIndex"), Plan.Index);
+			Entry->SetObjectField(TEXT("settings"), Previous);
+			RollbackLods.Add(MakeShared<FJsonValueObject>(Entry));
+		}
+		auto Lod = MakeLodResult(Plan.Index, Plan.Before, Plan.After);
+		Lod->SetBoolField(TEXT("buildSettingsChanged"), bDiffers);
+		Lods.Add(MakeShared<FJsonValueObject>(Lod));
+	}
+
+	auto Result = MCPSuccess();
+	Result->SetStringField(TEXT("assetPath"), Mesh->GetPathName());
+	Result->SetNumberField(TEXT("lodCount"), Mesh->GetLODNum());
+	Result->SetNumberField(TEXT("changedLods"), Changed);
+	Result->SetArrayField(TEXT("lods"), Lods);
+	if (Changed == 0)
+	{
+		MCPSetExisted(Result);
+		MCPSetNoRollback(Result, TEXT("Every targeted LOD already held these build settings; nothing was written."));
+		return MCPResult(Result);
+	}
+	MCPSetUpdated(Result);
+	if (bSave)
+	{
+		FString SaveError;
+		const bool bSaved = SaveAssetPackageChecked(Mesh, SaveError);
+		MCPNoteSaveOutcome(Result, Mesh->GetPathName(), bSaved, SaveError);
+	}
+	auto Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("assetPath"), Mesh->GetPathName());
+	Payload->SetArrayField(TEXT("lodSettings"), RollbackLods);
+	Payload->SetBoolField(TEXT("save"), bSave);
+	MCPSetRollback(Result, TEXT("set_skeletal_mesh_build_settings"), Payload);
+	return MCPResult(Result);
+}
+
+// ---------------------------------------------------------------------------
+// Weight share and influence restriction over whole sections (#2175)
+//
+// A generated character's automatic skinning can put half a poncho's weight on
+// the arms, so the garment balloons when the arms move. These answer "what share
+// of this section rides on which bones" in one call and move a section's
+// weights onto named bones, for thousands of vertices at once. Both work on the
+// source MeshDescription, so a rebuild keeps the result.
+// ---------------------------------------------------------------------------
+namespace MCPSkinWeightShare
+{
+	constexpr int32 MaxBoneGroups = 64;
+
+	struct FSelection
+	{
+		TArray<FVertexID> Vertices;
+		bool bSection = false;
+		MCPSkinSection::FSection Section;
+	};
+
+	/** sectionIndex, vertexIds, or neither for every source vertex of the LOD. */
+	TSharedPtr<FJsonValue> ResolveSelection(const TSharedPtr<FJsonObject>& Params, const FMCPSkinWeightTarget& Target, FSelection& Out)
+	{
+		const bool bSection = HasParam(Params, TEXT("sectionIndex"));
+		const bool bIds = HasParam(Params, TEXT("vertexIds"));
+		if (bSection && bIds) return MCPError(TEXT("Pass sectionIndex or vertexIds, not both"));
+		if (bSection)
+		{
+			int32 SectionIndex = 0;
+			if (TSharedPtr<FJsonValue> Error = MCPParseFiniteInteger(Params, TEXT("sectionIndex"), SectionIndex, TEXT("params"))) return Error;
+			if (TSharedPtr<FJsonValue> Error = MCPSkinSection::ResolveSection(
+				Target.Mesh, Target.LodIndex, *Target.Description, SectionIndex, TEXT("sectionIndex"), Out.Section))
+			{
+				return Error;
+			}
+			Out.bSection = true;
+			Out.Vertices = Out.Section.Vertices;
+			return nullptr;
+		}
+		if (bIds)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			TryGetArrayParam(Params, TEXT("vertexIds"), Values);
+			return MCPSkinSection::ParseVertexIds(Values, *Target.Description, TEXT("vertexIds"), Out.Vertices);
+		}
+		for (const FVertexID Vertex : Target.Description->Vertices().GetElementIDs()) Out.Vertices.Add(Vertex);
+		return nullptr;
+	}
+
+	struct FGroup
+	{
+		FString Name;
+		TArray<bool> Mask;
+	};
+
+	TSharedPtr<FJsonValue> ParseGroups(const TSharedPtr<FJsonObject>& Params, const FReferenceSkeleton& Ref, TArray<FGroup>& Out)
+	{
+		if (!HasParam(Params, TEXT("boneGroups"))) return nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (!TryGetArrayParam(Params, TEXT("boneGroups"), Values) || !Values || Values->IsEmpty())
+		{
+			return MCPError(TEXT("boneGroups must be a non-empty array of {name, bones, includeChildBones?}"));
+		}
+		if (Values->Num() > MaxBoneGroups)
+		{
+			return MCPError(FString::Printf(TEXT("boneGroups has %d entries; at most %d"), Values->Num(), MaxBoneGroups));
+		}
+		TSet<FString> Names;
+		for (int32 Index = 0; Index < Values->Num(); ++Index)
+		{
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!(*Values)[Index].IsValid() || !(*Values)[Index]->TryGetObject(Object) || !Object)
+			{
+				return MCPError(FString::Printf(TEXT("boneGroups[%d] must be an object"), Index));
+			}
+			FGroup& Group = Out.AddDefaulted_GetRef();
+			if (!(*Object)->TryGetStringField(TEXT("name"), Group.Name) || Group.Name.IsEmpty())
+			{
+				return MCPError(FString::Printf(TEXT("boneGroups[%d].name is required"), Index));
+			}
+			bool bRepeated = false;
+			Names.Add(Group.Name, &bRepeated);
+			if (bRepeated) return MCPError(FString::Printf(TEXT("boneGroups names '%s' twice"), *Group.Name));
+			const TArray<TSharedPtr<FJsonValue>>* Bones = nullptr;
+			(*Object)->TryGetArrayField(TEXT("bones"), Bones);
+			bool bChildren = false;
+			(*Object)->TryGetBoolField(TEXT("includeChildBones"), bChildren);
+			if (TSharedPtr<FJsonValue> Error = MCPSkinSection::ParseBoneMask(
+				Bones, Ref, bChildren, FString::Printf(TEXT("boneGroups[%d].bones"), Index), Group.Mask))
+			{
+				return Error;
+			}
+		}
+		return nullptr;
+	}
+
+	/** Summed and mean weight per bone and per group over Vertices, from the source weights. */
+	TSharedPtr<FJsonObject> Report(const FMCPSkinWeightTarget& Target, const TArray<FVertexID>& Vertices, const TArray<FGroup>& Groups)
+	{
+		const FReferenceSkeleton& Ref = Target.Mesh->GetRefSkeleton();
+		const int32 BoneCount = Ref.GetNum();
+		TArray<double> Sum;
+		Sum.Init(0.0, BoneCount);
+		TArray<int32> Touching;
+		Touching.Init(0, BoneCount);
+		TArray<double> GroupSum;
+		GroupSum.Init(0.0, Groups.Num());
+		TArray<int32> GroupTouching;
+		GroupTouching.Init(0, Groups.Num());
+		TArray<bool> GroupHit;
+		double Total = 0.0;
+		int32 Unweighted = 0;
+
+		const FSkeletalMeshConstAttributes Attributes(*Target.Description);
+		const FSkinWeightsVertexAttributesConstRef Weights = Attributes.GetVertexSkinWeights(Target.ProfileName);
+		for (const FVertexID Vertex : Vertices)
+		{
+			const FVertexBoneWeightsConst Influences = Weights.Get(Vertex);
+			GroupHit.Init(false, Groups.Num());
+			double VertexTotal = 0.0;
+			for (int32 Influence = 0; Influence < Influences.Num(); ++Influence)
+			{
+				const int32 Bone = static_cast<int32>(Influences[Influence].GetBoneIndex());
+				const double Weight = Influences[Influence].GetWeight();
+				if (!Ref.IsValidIndex(Bone) || Weight <= 0.0) continue;
+				Sum[Bone] += Weight;
+				++Touching[Bone];
+				VertexTotal += Weight;
+				for (int32 Group = 0; Group < Groups.Num(); ++Group)
+				{
+					if (Groups[Group].Mask.IsValidIndex(Bone) && Groups[Group].Mask[Bone])
+					{
+						GroupSum[Group] += Weight;
+						GroupHit[Group] = true;
+					}
+				}
+			}
+			Total += VertexTotal;
+			if (VertexTotal <= 0.0) ++Unweighted;
+			for (int32 Group = 0; Group < Groups.Num(); ++Group)
+			{
+				if (GroupHit[Group]) ++GroupTouching[Group];
+			}
+		}
+
+		TArray<int32> Order;
+		for (int32 Bone = 0; Bone < BoneCount; ++Bone)
+		{
+			if (Touching[Bone] > 0) Order.Add(Bone);
+		}
+		Order.Sort([&Sum](const int32 A, const int32 B) { return Sum[A] != Sum[B] ? Sum[A] > Sum[B] : A < B; });
+		const double VertexCount = FMath::Max(1, Vertices.Num());
+		TArray<TSharedPtr<FJsonValue>> Bones;
+		for (const int32 Bone : Order)
+		{
+			TSharedPtr<FJsonObject> Row = MakeShared<FJsonObject>();
+			Row->SetStringField(TEXT("boneName"), Ref.GetBoneName(Bone).ToString());
+			Row->SetNumberField(TEXT("boneIndex"), Bone);
+			Row->SetNumberField(TEXT("summedWeight"), Sum[Bone]);
+			Row->SetNumberField(TEXT("meanWeight"), Sum[Bone] / VertexCount);
+			Row->SetNumberField(TEXT("share"), Total > 0.0 ? Sum[Bone] / Total : 0.0);
+			Row->SetNumberField(TEXT("vertexCount"), Touching[Bone]);
+			Bones.Add(MakeShared<FJsonValueObject>(Row));
+		}
+		TArray<TSharedPtr<FJsonValue>> GroupRows;
+		for (int32 Group = 0; Group < Groups.Num(); ++Group)
+		{
+			TSharedPtr<FJsonObject> Row = MakeShared<FJsonObject>();
+			Row->SetStringField(TEXT("name"), Groups[Group].Name);
+			Row->SetArrayField(TEXT("bones"), MCPSkinSection::MaskNames(Groups[Group].Mask, Ref));
+			Row->SetNumberField(TEXT("summedWeight"), GroupSum[Group]);
+			Row->SetNumberField(TEXT("meanWeight"), GroupSum[Group] / VertexCount);
+			Row->SetNumberField(TEXT("share"), Total > 0.0 ? GroupSum[Group] / Total : 0.0);
+			Row->SetNumberField(TEXT("vertexCount"), GroupTouching[Group]);
+			GroupRows.Add(MakeShared<FJsonValueObject>(Row));
+		}
+
+		TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
+		Out->SetNumberField(TEXT("vertexCount"), Vertices.Num());
+		Out->SetNumberField(TEXT("unweightedVertexCount"), Unweighted);
+		Out->SetNumberField(TEXT("totalWeight"), Total);
+		Out->SetArrayField(TEXT("bones"), Bones);
+		if (Groups.Num() > 0) Out->SetArrayField(TEXT("groups"), GroupRows);
+		return Out;
+	}
+
+	/**
+	 * Group shares over the render vertices the build made for a section, from the
+	 * editor's imported model. It shows what the drawn mesh carries after a
+	 * rebuild, beside the source totals the report is computed from.
+	 */
+	TSharedPtr<FJsonObject> RenderReport(USkeletalMesh* Mesh, int32 LodIndex, int32 SectionIndex, const TArray<FGroup>& Groups)
+	{
+		TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
+		const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
+		if (!Model || !Model->LODModels.IsValidIndex(LodIndex) || !Model->LODModels[LodIndex].Sections.IsValidIndex(SectionIndex))
+		{
+			Out->SetStringField(TEXT("note"), TEXT("The LOD has no built render section to read"));
+			return Out;
+		}
+		const FSkelMeshSection& Section = Model->LODModels[LodIndex].Sections[SectionIndex];
+		TArray<double> GroupShare;
+		GroupShare.Init(0.0, Groups.Num());
+		TArray<int32> GroupTouching;
+		GroupTouching.Init(0, Groups.Num());
+		for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+		{
+			double VertexTotal = 0.0;
+			TArray<double, TInlineAllocator<16>> OnGroup;
+			OnGroup.Init(0.0, Groups.Num());
+			for (int32 Influence = 0; Influence < MAX_TOTAL_INFLUENCES; ++Influence)
+			{
+				const double Weight = Vertex.InfluenceWeights[Influence];
+				if (Weight <= 0.0) continue;
+				VertexTotal += Weight;
+				const int32 Local = Vertex.InfluenceBones[Influence];
+				if (!Section.BoneMap.IsValidIndex(Local)) continue;
+				const int32 Bone = Section.BoneMap[Local];
+				for (int32 Group = 0; Group < Groups.Num(); ++Group)
+				{
+					if (Groups[Group].Mask.IsValidIndex(Bone) && Groups[Group].Mask[Bone]) OnGroup[Group] += Weight;
+				}
+			}
+			if (VertexTotal <= 0.0) continue;
+			for (int32 Group = 0; Group < Groups.Num(); ++Group)
+			{
+				GroupShare[Group] += OnGroup[Group] / VertexTotal;
+				if (OnGroup[Group] > 0.0) ++GroupTouching[Group];
+			}
+		}
+		const double Count = FMath::Max(1, Section.SoftVertices.Num());
+		TArray<TSharedPtr<FJsonValue>> Rows;
+		for (int32 Group = 0; Group < Groups.Num(); ++Group)
+		{
+			TSharedPtr<FJsonObject> Row = MakeShared<FJsonObject>();
+			Row->SetStringField(TEXT("name"), Groups[Group].Name);
+			Row->SetNumberField(TEXT("share"), GroupShare[Group] / Count);
+			Row->SetNumberField(TEXT("vertexCount"), GroupTouching[Group]);
+			Rows.Add(MakeShared<FJsonValueObject>(Row));
+		}
+		Out->SetNumberField(TEXT("renderVertexCount"), Section.SoftVertices.Num());
+		if (Groups.Num() > 0) Out->SetArrayField(TEXT("groups"), Rows);
+		return Out;
+	}
+
+	TSharedPtr<FJsonObject> SelectionJson(const FSelection& Selection)
+	{
+		TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
+		Out->SetStringField(TEXT("kind"), Selection.bSection ? TEXT("section") : TEXT("vertices"));
+		if (Selection.bSection)
+		{
+			Out->SetNumberField(TEXT("sectionIndex"), Selection.Section.SectionIndex);
+			Out->SetNumberField(TEXT("materialIndex"), Selection.Section.MaterialIndex);
+			Out->SetStringField(TEXT("materialSlotName"), Selection.Section.MaterialSlotName);
+		}
+		Out->SetNumberField(TEXT("vertexCount"), Selection.Vertices.Num());
+		return Out;
+	}
+
+	/** The exact source weights of one vertex as snapshot pairs. */
+	void SnapshotWeights(const UE::AnimationCore::FBoneWeights& Weights, const FReferenceSkeleton& Ref, TArray<TPair<FName, uint16>>& Out)
+	{
+		for (int32 Influence = 0; Influence < Weights.Num(); ++Influence)
+		{
+			const int32 Bone = static_cast<int32>(Weights[Influence].GetBoneIndex());
+			Out.Add(TPair<FName, uint16>(Ref.GetBoneName(Bone), Weights[Influence].GetRawWeight()));
+		}
+	}
+}
+
+TSharedPtr<FJsonValue> FSkeletalMeshHandlers::ReadWeightReport(const TSharedPtr<FJsonObject>& Params)
+{
+	// Every parameter is read before anything can fail (#1057).
+	MCPReadParamsAhead(Params, { TEXT("assetPath"), TEXT("sectionIndex"), TEXT("vertexIds"), TEXT("boneGroups"), TEXT("lodIndex"), TEXT("profileName"), TEXT("box"), TEXT("jointBands") });
+	using namespace MCPSkinWeightShare;
+	bool bByBox = false;
+	FBox Box(ForceInit);
+	if (TSharedPtr<FJsonValue> Error = MCPVertexRead::ParseBox(Params, bByBox, Box)) return Error;
+	FMCPSkinWeightTarget Target;
+	if (TSharedPtr<FJsonValue> Error = MCPResolveSkinWeightTarget(Params, Target)) return Error;
+	FSelection Selection;
+	if (TSharedPtr<FJsonValue> Error = ResolveSelection(Params, Target, Selection)) return Error;
+	TArray<FGroup> Groups;
+	if (TSharedPtr<FJsonValue> Error = ParseGroups(Params, Target.Mesh->GetRefSkeleton(), Groups)) return Error;
+	const TVertexAttributesConstRef<FVector3f> BoxPositions = Target.Description->GetVertexPositions();
+	if (bByBox)
+	{
+		// A spatial region (#2210): keep the selected vertices whose bind-pose
+		// position falls inside the box, in the mesh's component space.
+		Selection.Vertices.RemoveAll([&](const FVertexID V) { return !Box.IsInsideOrOn(FVector(BoxPositions[V])); });
+	}
+	TSharedPtr<FJsonObject> BandsJson;
+	if (HasParam(Params, TEXT("jointBands")))
+	{
+		// How sharply weight hands over across a joint (#2210): the share on the
+		// joint's bone (and below it) in bands of signed distance along the
+		// limb, measured from the joint toward its child.
+		const TSharedPtr<FJsonObject>* BandObj = nullptr;
+		if (!TryGetObjectParam(Params, TEXT("jointBands"), BandObj) || !BandObj) return MCPError(TEXT("jointBands must be {joint, from?, to?, step?, radius?}"));
+		FString JointName;
+		(*BandObj)->TryGetStringField(TEXT("joint"), JointName);
+		const FReferenceSkeleton& Ref = Target.Mesh->GetRefSkeleton();
+		const int32 Joint = Ref.FindRawBoneIndex(FName(*JointName));
+		if (Joint == INDEX_NONE) return MCPError(FString::Printf(TEXT("jointBands.joint '%s' is not a bone of this mesh"), *JointName));
+		double From = -12.0, To = 12.0, Step = 2.0, Radius = 0.0;
+		(*BandObj)->TryGetNumberField(TEXT("from"), From);
+		(*BandObj)->TryGetNumberField(TEXT("to"), To);
+		(*BandObj)->TryGetNumberField(TEXT("step"), Step);
+		(*BandObj)->TryGetNumberField(TEXT("radius"), Radius);
+		if (Step <= 0.0 || To <= From || (To - From) / Step > 200) return MCPError(TEXT("jointBands needs from < to and at most 200 bands of step > 0"));
+		const TArray<FTransform> Bind = MCPSkinSection::BindPose(Ref);
+		const TArray<FMeshBoneInfo>& Info = Ref.GetRawRefBoneInfo();
+		int32 Child = INDEX_NONE;
+		for (int32 b = 0; b < Info.Num(); ++b) { if (Info[b].ParentIndex == Joint) { Child = b; break; } }
+		const FVector JointPos = Bind[Joint].GetLocation();
+		FVector Axis = Child != INDEX_NONE ? Bind[Child].GetLocation() - JointPos : (Info[Joint].ParentIndex != INDEX_NONE ? JointPos - Bind[Info[Joint].ParentIndex].GetLocation() : FVector::UpVector);
+		Axis = Axis.GetSafeNormal();
+		TArray<bool> Below;
+		Below.Init(false, Info.Num());
+		Below[Joint] = true;
+		for (int32 b = Joint + 1; b < Info.Num(); ++b) { if (Info[b].ParentIndex != INDEX_NONE && Below[Info[b].ParentIndex]) Below[b] = true; }
+		const FSkeletalMeshConstAttributes Attributes(*Target.Description);
+		const FSkinWeightsVertexAttributesConstRef Weights = Attributes.GetVertexSkinWeights(Target.ProfileName);
+		const int32 BandCount = FMath::CeilToInt((To - From) / Step);
+		TArray<double> JointSum, Total;
+		TArray<int32> Counts;
+		TArray<TMap<int32, double>> Others;
+		JointSum.Init(0.0, BandCount); Total.Init(0.0, BandCount); Counts.Init(0, BandCount); Others.SetNum(BandCount);
+		for (const FVertexID V : Selection.Vertices)
+		{
+			const FVector Offset = FVector(BoxPositions[V]) - JointPos;
+			const double Along = FVector::DotProduct(Offset, Axis);
+			if (Along < From || Along >= To) continue;
+			if (Radius > 0.0 && (Offset - Axis * Along).Size() > Radius) continue;
+			const int32 Band = FMath::Clamp(FMath::FloorToInt((Along - From) / Step), 0, BandCount - 1);
+			++Counts[Band];
+			const FVertexBoneWeightsConst Influences = Weights.Get(V);
+			for (int32 i = 0; i < Influences.Num(); ++i)
+			{
+				const int32 Bone = static_cast<int32>(Influences[i].GetBoneIndex());
+				const double W = Influences[i].GetWeight();
+				if (!Info.IsValidIndex(Bone) || W <= 0.0) continue;
+				Total[Band] += W;
+				if (Below[Bone]) JointSum[Band] += W;
+				if (Bone != Joint && Bone != Info[Joint].ParentIndex) Others[Band].FindOrAdd(Bone) += W;
+			}
+		}
+		TArray<TSharedPtr<FJsonValue>> Rows;
+		for (int32 Band = 0; Band < BandCount; ++Band)
+		{
+			TSharedPtr<FJsonObject> R = MakeShared<FJsonObject>();
+			R->SetNumberField(TEXT("from"), From + Band * Step);
+			R->SetNumberField(TEXT("to"), FMath::Min(To, From + (Band + 1) * Step));
+			R->SetNumberField(TEXT("vertices"), Counts[Band]);
+			R->SetNumberField(TEXT("jointShare"), Total[Band] > 0.0 ? JointSum[Band] / Total[Band] : 0.0);
+			TArray<TPair<int32, double>> Sorted;
+			for (const TPair<int32, double>& P : Others[Band]) Sorted.Add(P);
+			Sorted.Sort([](const TPair<int32, double>& A, const TPair<int32, double>& B) { return A.Value > B.Value; });
+			TArray<TSharedPtr<FJsonValue>> OtherRows;
+			for (int32 i = 0; i < FMath::Min(3, Sorted.Num()); ++i)
+			{
+				TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
+				O->SetStringField(TEXT("bone"), Info[Sorted[i].Key].Name.ToString());
+				O->SetNumberField(TEXT("share"), Total[Band] > 0.0 ? Sorted[i].Value / Total[Band] : 0.0);
+				OtherRows.Add(MakeShared<FJsonValueObject>(O));
+			}
+			R->SetArrayField(TEXT("otherBones"), OtherRows);
+			Rows.Add(MakeShared<FJsonValueObject>(R));
+		}
+		BandsJson = MakeShared<FJsonObject>();
+		BandsJson->SetStringField(TEXT("joint"), JointName);
+		BandsJson->SetStringField(TEXT("towardBone"), Child != INDEX_NONE ? Info[Child].Name.ToString() : TEXT(""));
+		BandsJson->SetObjectField(TEXT("jointPosition"), MCPVec3ToJsonObject(JointPos));
+		BandsJson->SetStringField(TEXT("meaning"), TEXT("from/to are cm along the limb from the joint (negative toward the parent); jointShare is the weight on the joint's bone and every bone below it; otherBones excludes the joint and its parent"));
+		BandsJson->SetArrayField(TEXT("bands"), Rows);
+	}
+
+	auto Result = MCPSuccess();
+	Result->SetStringField(TEXT("assetPath"), Target.Mesh->GetPathName());
+	Result->SetNumberField(TEXT("lodIndex"), Target.LodIndex);
+	Result->SetStringField(TEXT("profileName"), Target.DisplayProfileName);
+	Result->SetObjectField(TEXT("selection"), SelectionJson(Selection));
+	const TSharedPtr<FJsonObject> Report = MCPSkinWeightShare::Report(Target, Selection.Vertices, Groups);
+	for (const auto& Field : Report->Values) Result->SetField(FString(*Field.Key), Field.Value);
+	if (BandsJson.IsValid()) Result->SetObjectField(TEXT("jointBands"), BandsJson);
+	if (bByBox) Result->SetNumberField(TEXT("verticesInBox"), Selection.Vertices.Num());
+	if (Selection.bSection && Target.ProfileName.IsNone())
+	{
+		Result->SetObjectField(TEXT("render"), RenderReport(Target.Mesh, Target.LodIndex, Selection.Section.SectionIndex, Groups));
+	}
+	Result->SetStringField(TEXT("shareMeaning"),
+		TEXT("share is a bone's summed weight over the selection's total weight; every vertex's weights sum to 1, so a share of 0.25 means a quarter of the selection rides on that bone"));
+	return MCPResult(Result);
+}
+
+TSharedPtr<FJsonValue> FSkeletalMeshHandlers::RestrictInfluences(const TSharedPtr<FJsonObject>& Params)
+{
+	// Every parameter is read before anything can fail (#1057).
+	MCPReadParamsAhead(Params, {
+		TEXT("assetPath"), TEXT("sectionIndex"), TEXT("vertexIds"), TEXT("allowedBones"), TEXT("includeChildBones"),
+		TEXT("removedWeight"), TEXT("boneGroups"), TEXT("lodIndex"), TEXT("profileName"), TEXT("dryRun"), TEXT("save") });
+	using namespace MCPSkinWeightShare;
+	if (!HasParam(Params, TEXT("sectionIndex")) && !HasParam(Params, TEXT("vertexIds")))
+	{
+		return MCPError(TEXT("Pass sectionIndex or vertexIds: the vertices whose influences to restrict"));
+	}
+	FMCPSkinWeightTarget Target;
+	if (TSharedPtr<FJsonValue> Error = MCPResolveSkinWeightTarget(Params, Target)) return Error;
+	FSelection Selection;
+	if (TSharedPtr<FJsonValue> Error = ResolveSelection(Params, Target, Selection)) return Error;
+	const FReferenceSkeleton& Ref = Target.Mesh->GetRefSkeleton();
+
+	const TArray<TSharedPtr<FJsonValue>>* AllowedValues = nullptr;
+	TryGetArrayParam(Params, TEXT("allowedBones"), AllowedValues);
+	const bool bChildren = OptionalBool(Params, TEXT("includeChildBones"), false);
+	TArray<bool> Allowed;
+	if (TSharedPtr<FJsonValue> Error = MCPSkinSection::ParseBoneMask(AllowedValues, Ref, bChildren, TEXT("allowedBones"), Allowed)) return Error;
+	const FString Mode = OptionalString(Params, TEXT("removedWeight"), TEXT("nearestAncestor"));
+	bool bProportional = false;
+	if (Mode.Equals(TEXT("proportional"), ESearchCase::IgnoreCase)) bProportional = true;
+	else if (!Mode.Equals(TEXT("nearestAncestor"), ESearchCase::IgnoreCase))
+	{
+		return MCPError(FString::Printf(TEXT("removedWeight is '%s'; use nearestAncestor or proportional"), *Mode));
+	}
+	TArray<FGroup> Groups;
+	if (TSharedPtr<FJsonValue> Error = ParseGroups(Params, Ref, Groups)) return Error;
+	const bool bDryRun = OptionalBool(Params, TEXT("dryRun"), false);
+	const bool bSave = OptionalBool(Params, TEXT("save"), true);
+
+	// The closest allowed bone up the hierarchy from every bone.
+	const int32 RawCount = Ref.GetRawBoneNum();
+	const TArray<FMeshBoneInfo>& Info = Ref.GetRawRefBoneInfo();
+	TArray<int32> AllowedAncestor;
+	AllowedAncestor.Init(INDEX_NONE, RawCount);
+	TArray<int32> AllowedList;
+	for (int32 Bone = 0; Bone < RawCount; ++Bone)
+	{
+		if (Allowed[Bone]) AllowedList.Add(Bone);
+		int32 Parent = Info[Bone].ParentIndex;
+		while (Parent != INDEX_NONE && !Allowed[Parent]) Parent = Info[Parent].ParentIndex;
+		AllowedAncestor[Bone] = Parent;
+	}
+	const TArray<FTransform> Bind = MCPSkinSection::BindPose(Ref);
+	const FSkeletalMeshConstAttributes ConstAttributes(*Target.Description);
+	const FSkinWeightsVertexAttributesConstRef SourceWeights = ConstAttributes.GetVertexSkinWeights(Target.ProfileName);
+	const TVertexAttributesConstRef<FVector3f> Positions = Target.Description->GetVertexPositions();
+
+	struct FPlan
+	{
+		FVertexID Vertex;
+		UE::AnimationCore::FBoneWeights Before;
+		UE::AnimationCore::FBoneWeights Desired;
+	};
+	TArray<FPlan> Plans;
+	int32 Fallback = 0;
+	int32 ByDistance = 0;
+	for (const FVertexID Vertex : Selection.Vertices)
+	{
+		UE::AnimationCore::FBoneWeights Before;
+		if (TSharedPtr<FJsonValue> Error = MCPReadExactSkinWeights(
+			SourceWeights.Get(Vertex), Ref, FString::Printf(TEXT("vertex %d"), Vertex.GetValue()), Before))
+		{
+			return Error;
+		}
+		TArray<TPair<int32, float>, TInlineAllocator<16>> Kept;
+		auto AddTo = [&Kept](const int32 Bone, const float Weight)
+		{
+			for (TPair<int32, float>& Entry : Kept)
+			{
+				if (Entry.Key == Bone) { Entry.Value += Weight; return; }
+			}
+			Kept.Add(TPair<int32, float>(Bone, Weight));
+		};
+		float KeptWeight = 0.0f;
+		float RemovedWeight = 0.0f;
+		for (int32 Influence = 0; Influence < Before.Num(); ++Influence)
+		{
+			const int32 Bone = static_cast<int32>(Before[Influence].GetBoneIndex());
+			const float Weight = Before[Influence].GetWeight();
+			if (Bone < RawCount && Allowed[Bone]) { AddTo(Bone, Weight); KeptWeight += Weight; }
+			else RemovedWeight += Weight;
+		}
+		if (RemovedWeight <= 0.0f) continue;
+
+		const bool bUseAncestor = !bProportional || KeptWeight <= 0.0f;
+		if (bProportional && KeptWeight <= 0.0f) ++Fallback;
+		if (!bUseAncestor)
+		{
+			const float Scale = (KeptWeight + RemovedWeight) / KeptWeight;
+			for (TPair<int32, float>& Entry : Kept) Entry.Value *= Scale;
+		}
+		else
+		{
+			bool bUsedDistance = false;
+			for (int32 Influence = 0; Influence < Before.Num(); ++Influence)
+			{
+				const int32 Bone = static_cast<int32>(Before[Influence].GetBoneIndex());
+				if (Bone < RawCount && Allowed[Bone]) continue;
+				int32 TargetBone = Bone < RawCount ? AllowedAncestor[Bone] : INDEX_NONE;
+				if (TargetBone == INDEX_NONE)
+				{
+					// No allowed bone above it: the allowed bone nearest the vertex in the bind pose.
+					const FVector Position(Positions[Vertex]);
+					double Best = TNumericLimits<double>::Max();
+					for (const int32 Candidate : AllowedList)
+					{
+						const double Distance = FVector::DistSquared(Bind[Candidate].GetLocation(), Position);
+						if (Distance < Best) { Best = Distance; TargetBone = Candidate; }
+					}
+					bUsedDistance = true;
+				}
+				AddTo(TargetBone, Before[Influence].GetWeight());
+			}
+			if (bUsedDistance) ++ByDistance;
+		}
+
+		TArray<UE::AnimationCore::FBoneWeight> Requested;
+		for (const TPair<int32, float>& Entry : Kept)
+		{
+			if (Entry.Value > 0.0f) Requested.Emplace(static_cast<FBoneIndexType>(Entry.Key), Entry.Value);
+		}
+		UE::AnimationCore::FBoneWeightsSettings Settings;
+		Settings.SetMaxWeightCount(Target.MaxInfluences);
+		FPlan& Plan = Plans.AddDefaulted_GetRef();
+		Plan.Vertex = Vertex;
+		Plan.Before = Before;
+		Plan.Desired = UE::AnimationCore::FBoneWeights::Create(Requested, Settings);
+		if (Plan.Desired.Num() == 0 || Plan.Desired == Plan.Before) Plans.Pop();
+	}
+
+	const TSharedPtr<FJsonObject> BeforeReport = Report(Target, Selection.Vertices, Groups);
+	auto Result = MCPSuccess();
+	Result->SetStringField(TEXT("assetPath"), Target.Mesh->GetPathName());
+	Result->SetNumberField(TEXT("lodIndex"), Target.LodIndex);
+	Result->SetStringField(TEXT("profileName"), Target.DisplayProfileName);
+	Result->SetObjectField(TEXT("selection"), SelectionJson(Selection));
+	Result->SetArrayField(TEXT("allowedBones"), MCPSkinSection::MaskNames(Allowed, Ref));
+	Result->SetStringField(TEXT("removedWeight"), bProportional ? TEXT("proportional") : TEXT("nearestAncestor"));
+	Result->SetNumberField(TEXT("proportionalFallbackVertices"), Fallback);
+	Result->SetNumberField(TEXT("nearestByDistanceVertices"), ByDistance);
+	Result->SetObjectField(TEXT("before"), BeforeReport);
+
+	if (bDryRun || Plans.IsEmpty())
+	{
+		Result->SetBoolField(TEXT("dryRun"), bDryRun);
+		Result->SetNumberField(bDryRun ? TEXT("wouldChangeVertices") : TEXT("changedVertices"), Plans.Num());
+		Result->SetNumberField(TEXT("unchangedVertices"), Selection.Vertices.Num() - Plans.Num());
+		Result->SetBoolField(TEXT("updated"), false);
+		Result->SetBoolField(TEXT("unchanged"), true);
+		Result->SetBoolField(TEXT("saved"), false);
+		if (!bDryRun) Result->SetObjectField(TEXT("after"), BeforeReport);
+		MCPSetNoRollback(Result, bDryRun
+			? TEXT("dryRun changed nothing.")
+			: TEXT("Every selected vertex was already weighted to allowed bones only, so nothing was written."));
+		return MCPResult(Result);
+	}
+
+	if (TSharedPtr<FJsonValue> Blocked = MCPAssetWriteBlockedError(Target.Mesh, Target.Mesh->GetPathName(), TEXT("restrict skeletal mesh influences")))
+	{
+		return Blocked;
+	}
+
+	// What is about to be overwritten goes to disk first, so the rollback exists before the write.
+	MCPSkinSection::FSnapshot Snapshot;
+	Snapshot.AssetPath = Target.Mesh->GetPathName();
+	Snapshot.LodIndex = Target.LodIndex;
+	Snapshot.ProfileName = Target.DisplayProfileName;
+	Snapshot.CreatedBy = TEXT("restrict_skeletal_mesh_influences");
+	for (const FPlan& Plan : Plans)
+	{
+		MCPSkinSection::FSnapshotVertex& Row = Snapshot.Vertices.AddDefaulted_GetRef();
+		Row.Id = Plan.Vertex.GetValue();
+		SnapshotWeights(Plan.Before, Ref, Row.Weights);
+	}
+	FString SnapshotPath;
+	FString SnapshotError;
+	if (!MCPSkinSection::WriteSnapshot(Snapshot, SnapshotPath, SnapshotError))
+	{
+		return MCPError(FString::Printf(TEXT("The rollback snapshot could not be written, so nothing was changed: %s"), *SnapshotError));
+	}
+
+	{
+		FScopedTransaction Transaction(NSLOCTEXT("UEMCP", "RestrictInfluences", "Restrict Skeletal Mesh Influences"));
+		Target.Mesh->Modify();
+		Target.Mesh->ModifyMeshDescription(Target.LodIndex);
+		FSkeletalMeshAttributes Attributes(*Target.Description);
+		FSkinWeightsVertexAttributesRef Writable = Attributes.GetVertexSkinWeights(Target.ProfileName);
+		for (const FPlan& Plan : Plans) Writable.Set(Plan.Vertex, Plan.Desired);
+		if (!MCPSkinSection::CommitAndBuild(Target.Mesh, Target.LodIndex, !Target.ProfileName.IsNone()))
+		{
+			for (const FPlan& Plan : Plans) Writable.Set(Plan.Vertex, Plan.Before);
+			MCPSkinSection::CommitAndBuild(Target.Mesh, Target.LodIndex, !Target.ProfileName.IsNone());
+			return MCPError(FString::Printf(TEXT("Failed to commit the weights to LOD %d of '%s'; the previous weights were put back in memory"),
+				Target.LodIndex, *Target.Mesh->GetPathName()));
+		}
+	}
+
+	// Read the stored weights back: no selected vertex may keep a bone outside the allowed set.
+	int32 Disallowed = 0;
+	{
+		const FSkeletalMeshConstAttributes After(*Target.Description);
+		const FSkinWeightsVertexAttributesConstRef Stored = After.GetVertexSkinWeights(Target.ProfileName);
+		for (const FVertexID Vertex : Selection.Vertices)
+		{
+			const FVertexBoneWeightsConst Influences = Stored.Get(Vertex);
+			for (int32 Influence = 0; Influence < Influences.Num(); ++Influence)
+			{
+				const int32 Bone = static_cast<int32>(Influences[Influence].GetBoneIndex());
+				if (Influences[Influence].GetRawWeight() > 0 && (Bone >= RawCount || !Allowed[Bone])) ++Disallowed;
+			}
+		}
+	}
+
+	Result->SetBoolField(TEXT("dryRun"), false);
+	MCPSetUpdated(Result);
+	Result->SetNumberField(TEXT("changedVertices"), Plans.Num());
+	Result->SetNumberField(TEXT("unchangedVertices"), Selection.Vertices.Num() - Plans.Num());
+	Result->SetNumberField(TEXT("disallowedInfluencesAfter"), Disallowed);
+	Result->SetObjectField(TEXT("after"), Report(Target, Selection.Vertices, Groups));
+	if (Selection.bSection && Target.ProfileName.IsNone())
+	{
+		Result->SetObjectField(TEXT("render"), RenderReport(Target.Mesh, Target.LodIndex, Selection.Section.SectionIndex, Groups));
+	}
+	Result->SetStringField(TEXT("snapshotPath"), SnapshotPath);
+	auto Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("snapshotPath"), SnapshotPath);
+	Payload->SetBoolField(TEXT("save"), bSave);
+	MCPSetRollback(Result, TEXT("restore_skeletal_mesh_snapshot"), Payload);
+	if (Disallowed > 0)
+	{
+		Result->SetBoolField(TEXT("success"), false);
+		Result->SetStringField(TEXT("error"), FString::Printf(
+			TEXT("%d influences on bones outside allowedBones read back after the write; the rollback restores the previous weights"), Disallowed));
+	}
+	if (bSave)
+	{
+		FString SaveError;
+		if (!SaveAssetPackageChecked(Target.Mesh, SaveError))
+		{
+			Result->SetBoolField(TEXT("saved"), false);
+			Result->SetStringField(TEXT("saveError"), SaveError);
+			Result->SetStringField(TEXT("warning"), TEXT("The weights changed in memory but the package did not save; it stays dirty."));
+			return MCPResult(Result);
+		}
+	}
+	Result->SetBoolField(TEXT("saved"), bSave);
+	return MCPResult(Result);
+}
+
+TSharedPtr<FJsonValue> FSkeletalMeshHandlers::RestoreSnapshot(const TSharedPtr<FJsonObject>& Params)
+{
+	// Every parameter is read before anything can fail (#1057).
+	MCPReadParamsAhead(Params, { TEXT("snapshotPath"), TEXT("save") });
+	FString RequestedPath;
+	if (auto Error = RequireString(Params, TEXT("snapshotPath"), RequestedPath)) return Error;
+	const bool bSave = OptionalBool(Params, TEXT("save"), true);
+
+	MCPSkinSection::FSnapshot Snapshot;
+	FString ResolvedPath;
+	if (TSharedPtr<FJsonValue> Error = MCPSkinSection::ReadSnapshot(RequestedPath, Snapshot, ResolvedPath)) return Error;
+
+	// The snapshot names its own mesh, LOD and profile.
+	TSharedPtr<FJsonObject> TargetParams = MakeShared<FJsonObject>();
+	TargetParams->SetStringField(TEXT("assetPath"), Snapshot.AssetPath);
+	TargetParams->SetNumberField(TEXT("lodIndex"), Snapshot.LodIndex);
+	if (!Snapshot.ProfileName.IsEmpty() && !Snapshot.ProfileName.Equals(TEXT("default"), ESearchCase::IgnoreCase))
+	{
+		TargetParams->SetStringField(TEXT("profileName"), Snapshot.ProfileName);
+	}
+	FMCPSkinWeightTarget Target;
+	if (TSharedPtr<FJsonValue> Error = MCPResolveSkinWeightTarget(TargetParams, Target)) return Error;
+	const FReferenceSkeleton& Ref = Target.Mesh->GetRefSkeleton();
+	const FSkeletalMeshConstAttributes ConstAttributes(*Target.Description);
+	const FSkinWeightsVertexAttributesConstRef CurrentWeights = ConstAttributes.GetVertexSkinWeights(Target.ProfileName);
+	const TVertexAttributesConstRef<FVector3f> CurrentPositions = Target.Description->GetVertexPositions();
+
+	// Validate every row and capture what it will overwrite before anything changes.
+	struct FRestore
+	{
+		FVertexID Vertex;
+		bool bPosition = false;
+		FVector3f Position = FVector3f::ZeroVector;
+		bool bWeights = false;
+		UE::AnimationCore::FBoneWeights Weights;
+	};
+	TArray<FRestore> Restores;
+	MCPSkinSection::FSnapshot Inverse;
+	Inverse.AssetPath = Snapshot.AssetPath;
+	Inverse.LodIndex = Snapshot.LodIndex;
+	Inverse.ProfileName = Target.DisplayProfileName;
+	Inverse.CreatedBy = TEXT("restore_skeletal_mesh_snapshot");
+	for (const MCPSkinSection::FSnapshotVertex& Row : Snapshot.Vertices)
+	{
+		const FVertexID Vertex(Row.Id);
+		if (!Target.Description->IsVertexValid(Vertex))
+		{
+			return MCPError(FString::Printf(TEXT("The snapshot names vertex %d, which LOD %d of '%s' no longer has; nothing was changed"),
+				Row.Id, Target.LodIndex, *Target.Mesh->GetPathName()));
+		}
+		FRestore& Restore = Restores.AddDefaulted_GetRef();
+		Restore.Vertex = Vertex;
+		MCPSkinSection::FSnapshotVertex& Undo = Inverse.Vertices.AddDefaulted_GetRef();
+		Undo.Id = Row.Id;
+		if (Row.bHasPosition)
+		{
+			Restore.bPosition = true;
+			Restore.Position = Row.Position;
+			Undo.bHasPosition = true;
+			Undo.Position = CurrentPositions[Vertex];
+		}
+		if (!Row.Weights.IsEmpty())
+		{
+			TArray<UE::AnimationCore::FBoneWeight> Raw;
+			int32 RawSum = 0;
+			for (const TPair<FName, uint16>& Weight : Row.Weights)
+			{
+				const int32 Bone = Ref.FindRawBoneIndex(Weight.Key);
+				if (Bone == INDEX_NONE)
+				{
+					return MCPError(FString::Printf(TEXT("The snapshot weights vertex %d to bone '%s', which the mesh no longer has; nothing was changed"),
+						Row.Id, *Weight.Key.ToString()));
+				}
+				RawSum += Weight.Value;
+				Raw.Emplace(static_cast<FBoneIndexType>(Bone), Weight.Value);
+			}
+			if (RawSum != static_cast<int32>(UE::AnimationCore::FBoneWeight::GetMaxRawWeight()))
+			{
+				return MCPError(FString::Printf(TEXT("The snapshot's raw weights for vertex %d sum to %d instead of %d; nothing was changed"),
+					Row.Id, RawSum, UE::AnimationCore::FBoneWeight::GetMaxRawWeight()));
+			}
+			UE::AnimationCore::FBoneWeightsSettings Exact;
+			Exact.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::None);
+			Exact.SetMaxWeightCount(Raw.Num());
+			Restore.bWeights = true;
+			Restore.Weights = UE::AnimationCore::FBoneWeights::Create(Raw, Exact);
+			UE::AnimationCore::FBoneWeights Current;
+			if (TSharedPtr<FJsonValue> Error = MCPReadExactSkinWeights(
+				CurrentWeights.Get(Vertex), Ref, FString::Printf(TEXT("vertex %d"), Row.Id), Current))
+			{
+				return Error;
+			}
+			MCPSkinWeightShare::SnapshotWeights(Current, Ref, Undo.Weights);
+		}
+	}
+	if (Restores.IsEmpty()) return MCPError(TEXT("The snapshot holds no vertices"));
+	if (TSharedPtr<FJsonValue> Blocked = MCPAssetWriteBlockedError(Target.Mesh, Target.Mesh->GetPathName(), TEXT("restore a skeletal mesh snapshot")))
+	{
+		return Blocked;
+	}
+	FString InversePath;
+	FString InverseError;
+	if (!MCPSkinSection::WriteSnapshot(Inverse, InversePath, InverseError))
+	{
+		return MCPError(FString::Printf(TEXT("The rollback snapshot could not be written, so nothing was changed: %s"), *InverseError));
+	}
+
+	int32 PositionCount = 0;
+	int32 WeightCount = 0;
+	{
+		FScopedTransaction Transaction(NSLOCTEXT("UEMCP", "RestoreSkeletalMeshSnapshot", "Restore Skeletal Mesh Snapshot"));
+		Target.Mesh->Modify();
+		Target.Mesh->ModifyMeshDescription(Target.LodIndex);
+		FSkeletalMeshAttributes Attributes(*Target.Description);
+		FSkinWeightsVertexAttributesRef Writable = Attributes.GetVertexSkinWeights(Target.ProfileName);
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		for (const FRestore& Restore : Restores)
+		{
+			if (Restore.bPosition) { Positions[Restore.Vertex] = Restore.Position; ++PositionCount; }
+			if (Restore.bWeights) { Writable.Set(Restore.Vertex, Restore.Weights); ++WeightCount; }
+		}
+		if (!MCPSkinSection::CommitAndBuild(Target.Mesh, Target.LodIndex, !Target.ProfileName.IsNone()))
+		{
+			return MCPError(FString::Printf(TEXT("Failed to commit LOD %d of '%s'; replay %s with this action to undo the in-memory change"),
+				Target.LodIndex, *Target.Mesh->GetPathName(), *InversePath));
+		}
+	}
+
+	auto Result = MCPSuccess();
+	Result->SetStringField(TEXT("assetPath"), Target.Mesh->GetPathName());
+	Result->SetNumberField(TEXT("lodIndex"), Target.LodIndex);
+	Result->SetStringField(TEXT("profileName"), Target.DisplayProfileName);
+	Result->SetStringField(TEXT("snapshotPath"), ResolvedPath);
+	Result->SetStringField(TEXT("snapshotCreatedBy"), Snapshot.CreatedBy);
+	Result->SetNumberField(TEXT("restoredVertices"), Restores.Num());
+	Result->SetNumberField(TEXT("positionsRestored"), PositionCount);
+	Result->SetNumberField(TEXT("weightsRestored"), WeightCount);
+	MCPSetUpdated(Result);
+	auto Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("snapshotPath"), InversePath);
+	Payload->SetBoolField(TEXT("save"), bSave);
+	MCPSetRollback(Result, TEXT("restore_skeletal_mesh_snapshot"), Payload);
+	if (bSave)
+	{
+		FString SaveError;
+		if (!SaveAssetPackageChecked(Target.Mesh, SaveError))
+		{
+			Result->SetBoolField(TEXT("saved"), false);
+			Result->SetStringField(TEXT("saveError"), SaveError);
+			Result->SetStringField(TEXT("warning"), TEXT("The snapshot was restored in memory but the package did not save; it stays dirty."));
+			return MCPResult(Result);
+		}
+	}
+	Result->SetBoolField(TEXT("saved"), bSave);
+	return MCPResult(Result);
 }

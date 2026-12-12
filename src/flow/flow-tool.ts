@@ -42,7 +42,8 @@ import {
   type EditorLossReport,
 } from "./editor-loss.js";
 import { actionSpecOf, taskEffect } from "../surface/action-effects.js";
-import { EDITOR_OPERATION_TASKS } from "./editor-op-task.js";
+import { EDITOR_OPERATION_TASKS, EDITOR_STOP_TASKS } from "./editor-op-task.js";
+import { withScopedRuntimeParams } from "./runtime-params.js";
 import { deriveFlowInputs } from "./flow-inputs.js";
 import { withStepApproval } from "./step-approval.js";
 
@@ -141,6 +142,7 @@ export function createFlowTool(
       skip: z.array(z.string()).optional().describe("run: step names or numbers to skip"),
       params: unknownRecord().optional().describe("run: runtime options merged into every step's options (highest priority)"),
       rollback_on_failure: z.boolean().optional().describe("run: invoke inverse tasks in reverse order on failure"),
+      subagents: z.enum(["none", "paused"]).optional().describe("run: for a flow that stops, restarts or rebuilds the editor, your own subagents are none or paused"),
       select: SELECT_PARAM,
       omit: OMIT_PARAM,
     },
@@ -249,11 +251,15 @@ async function runFlow(
   // emit carries this id so SSE subscribers can filter to a specific
   // run; the response includes it so callers can correlate.
   const runId = nextRunId();
-  const def = (config.flows as Record<string, { on_editor_loss?: EditorLossPolicy; editor_loss_timeout_seconds?: number }>)[flowName];
+  const def = (config.flows as Record<string, { on_editor_loss?: EditorLossPolicy; editor_loss_timeout_seconds?: number; options_scope?: string }>)[flowName];
   const policy: EditorLossPolicy = def?.on_editor_loss ?? "resume";
   const snapshot: SnapshotHolder = {};
   const guard = makeLossGuard(ctx, policy, def?.editor_loss_timeout_seconds, snapshot);
-  const guarded = guard ? guard.wrap(registry) : registry;
+  // Flat runtime params reach every step; each action gets only the keys it takes (#2227).
+  const scoped = (def?.options_scope ?? "flat") === "flat"
+    ? withScopedRuntimeParams(registry, flowParams, (ctx as FlowContext).getToolGraph?.() ?? ctx.session?.toolGraph)
+    : registry;
+  const guarded = guard ? guard.wrap(scoped) : scoped;
   const approved = ctx.flowStepApproval ? withStepApproval(guarded, ctx.flowStepApproval, runId, flowName) : guarded;
   const runner = makeRunner(approved, config, ctx, runId, flowName, snapshot, guard);
   try {
@@ -288,6 +294,7 @@ function makeLossGuard(
     timeoutMs: timeoutSeconds ? timeoutSeconds * 1000 : DEFAULT_EDITOR_LOSS_TIMEOUT_MS,
     isReadOnly: (taskName) => taskEffect(taskName, graph).effect === "read",
     needsEditor: (taskName) => !actionSpecOf(taskName, graph)?.offline && !EDITOR_OPERATION_TASKS.has(taskName),
+    stopsEditor: (taskName) => EDITOR_STOP_TASKS.has(taskName),
     // Filesystem only, and only while the editor is away, so it never holds stale copies.
     restoreWhileDown: () => {
       if (!snapshot.current) return false;
@@ -442,6 +449,8 @@ function makeRunner(
     registry,
     context: flowCtx,
     hooks,
+    // The project folder, for `${path.x}` in ue-mcp.yml (flowkit 0.19 resolves it).
+    hostDir: registry.hostDir,
   });
 }
 

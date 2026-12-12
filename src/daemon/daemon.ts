@@ -13,8 +13,9 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as path from "node:path";
 import { WebSocketServer } from "ws";
-import { info, warn, error, stampLogs } from "../core/log.js";
+import { debug, info, warn, error, stampLogs } from "../core/log.js";
 import { editorStepFailure } from "./editor-step.js";
+import { buildFailedOnHeldLog } from "../editor/editor-build.js";
 import { readEnv } from "../core/env.js";
 import { packageVersion } from "../core/package-root.js";
 import { compareVersions } from "../core/semver.js";
@@ -38,6 +39,7 @@ import {
   EXTENSION_API_VERSION,
   EXTENSION_FEATURES,
   routePath,
+  describeRoute,
   REGISTRY_ACCOUNT_PERMISSION_REQUIRED_FROM,
   type CallActionOptions,
   type DaemonDiscovery,
@@ -67,6 +69,7 @@ import { watchDir, type DirWatch, type WatchFn } from "./dir-watch.js";
 import { drainInflight, watchSupersede } from "./supersede-watch.js";
 import { describeToolCall, resultError, type CallLabel } from "./activity.js";
 import { openUrl } from "../core/open-url.js";
+import { dropHolderWorkarounds } from "../tools/editor/workaround-tracker.js";
 import { handleFlowRoute } from "../flow/http-server.js";
 import { userDir } from "../core/user-dir.js";
 import { readRegistryAuth } from "../extensions/registry-auth.js";
@@ -76,7 +79,18 @@ import { randomUUID } from "node:crypto";
 import { SessionAccess, parseSessionAccessMode, SESSION_ACCESS_MODES } from "../flow/session-access.js";
 import { ensureGuard, existingGuard, nativeAsBlocking, onDialogEvent } from "../editor/dialog-guard.js";
 import { nativeDialogInfo, nativeDialogsForProject } from "../editor/native-dialogs.js";
-import { createRouter, HANDLED, ok, resolveEditorSession, type RouteHandlers, type RouteRequest } from "./router.js";
+import { createRouter, HANDLED, objectBody, ok, resolveEditorSession, type RouteHandlers, type RouteRequest, type RouteResult } from "./router.js";
+import {
+  DISRUPTION_VOTES,
+  DISRUPTIVE_OPS,
+  DisruptionError,
+  describeOp,
+  type DisruptionCaller,
+  type DisruptionVote,
+  type DisruptiveOp,
+  type SubagentAttestation,
+} from "../dispatch/disruption.js";
+import { askConsent, currentDisruptionCaller, processCaller, withDisruptionGrant } from "../dispatch/disruption-gate.js";
 import { extensionsDir, loadExtensions, matchRoute, normalizeResponse, type LoadedExtension } from "./extensions.js";
 import { installedCopies, recordedVersion, versionsOf } from "./extension-versions.js";
 import { UiBundleStore, contentType, type UiBundleOwner } from "./ui-bundles.js";
@@ -88,17 +102,23 @@ import { applyUpdate, checkForUpdate, readPendingUpdate, repinClientConfigs, set
 import { subscribeFlowEvents } from "../flow/events.js";
 import { registerModelProvider } from "../flow/model-provider.js";
 import { registerFlowStepApprover } from "../flow/step-approval.js";
-import { subscribeScriptEvents } from "../pie/script-events.js";
-import { stopAllScriptWatches } from "../pie/script-watch.js";
 import { pluginRoutes } from "./plugin-routes.js";
+import { pluginUiRoutes } from "./plugin-ui-routes.js";
+import { startSandboxProxy, type SandboxProxy } from "./sandbox-proxy.js";
+import { viewsFingerprint } from "../extensions/plugin-ui.js";
 import { releaseStartLock, waitForStartTurn } from "./start-lock.js";
 import { checkpointRoutes } from "./checkpoint-routes.js";
 import { journalRoutes } from "./journal-routes.js";
+import { hubRoutes } from "./hub-routes.js";
+import { HubHolder, registerHub } from "../hub/hub-client.js";
+import { createDaemonHub } from "../hub/daemon-hub.js";
+import { ownHeadlessRunner } from "./hub-headless.js";
 import { toolsRoutes } from "./tools-routes.js";
 import { checkpointsFor, subscribeCheckpointEvents } from "../checkpoints/service.js";
 import { listDaemonSkills } from "../extensions/skills-list.js";
 import { ContextProjectionError, ContextProjector, enabledGraph } from "../server/context-projection.js";
 import { actionEffectInfo } from "../surface/action-effects.js";
+import { PIE_RESYNC_TIMEOUT_MS, pieEventFromNotification, pieEventFromStatus } from "./pie-events.js";
 import type { ContextStrategy } from "../config/context-strategy.js";
 
 const DEFAULT_IDLE_MS = 30 * 60_000;
@@ -142,6 +162,20 @@ export interface DaemonOptions {
   watch?: WatchFn;
 }
 
+/** Who asks for an editor operation, and on what terms (#2075). */
+interface EditorOpConsent {
+  /** Absent: the caller in scope (a flow's session), else the daemon. */
+  caller?: DisruptionCaller;
+  /** A person asked, so no subagent attestation is owed. */
+  person?: boolean;
+  subagents?: SubagentAttestation;
+  reason?: string;
+  /** What asked, for the request. */
+  action?: string;
+  /** A person overrides at once; the value is who. */
+  force?: string;
+}
+
 /** How often the daemon checks that it can still answer, and how long a hold is worth a warning. */
 const STALL_BEAT_MS = 1000;
 const STALL_REPORT_MS = 3000;
@@ -154,6 +188,7 @@ function callOptions(o: CallActionOptions | undefined): InProcessCallOptions {
     ...(o?.elicit ? { elicit: o.elicit } : {}),
     ...(o?.access ? { access: o.access } : {}),
     ...(o?.signal ? { signal: o.signal } : {}),
+    ...(o?.session && typeof o.session.id === "string" && o.session.id !== "" ? { session: o.session } : {}),
   };
 }
 
@@ -255,6 +290,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
           pid: state.pid,
           pluginVersion: records.get(session)?.pluginVersion ?? null,
         });
+        void resyncPie(session);
         return;
       }
       state.connected = false;
@@ -272,6 +308,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       });
     });
 
+    // Play sessions the editor pushes, however they were started, as pie.<state>.
+    session.bridge.onNotification((n) => {
+      const data = pieEventFromNotification(session.name, n);
+      if (!data) return;
+      // An ended Play session is nobody's any more, however it was stopped.
+      if (data.state === "ended") rt.sessions.disruptions.pieEnded();
+      events.publish(`pie.${data.state}`, data as unknown as Record<string, unknown>);
+    });
+    // Attached before this subscribed: read the state now rather than wait for a reconnect.
+    if (session.bridge.isConnected) void resyncPie(session);
+
     // Reattach as soon as an editor publishes its record, not at the next tick.
     if (dir) {
       let timer: NodeJS.Timeout | null = null;
@@ -281,6 +328,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
         timer = setTimeout(() => void pokeWithBackoff(session), 250);
       }, { watch: opts.watch });
       watchers.push(watcher);
+    }
+  };
+
+  // A pie.* event missed while the editor was away (or before the daemon
+  // started) would leave a client showing the wrong state for the rest of the
+  // session, so every attach reads the state once and publishes it.
+  const resyncPie = async (session: EditorSession): Promise<void> => {
+    try {
+      const status = await session.bridge.call("pie_control", { pieAction: "status" }, PIE_RESYNC_TIMEOUT_MS);
+      if (!session.bridge.isConnected) return;
+      const data = pieEventFromStatus(session.name, status);
+      if (data) events.publish(`pie.${data.state}`, data as unknown as Record<string, unknown>);
+    } catch (e) {
+      debug("daemon", `PIE state resync for ${session.name} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -337,10 +398,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   const unsubscribeFlows = subscribeFlowEvents((e) => {
     events.publish(`flow.${e.type}`, { ...(e as unknown as Record<string, unknown>) });
   });
-  // PIE test script progress, as the script watcher reads it off the bridge.
-  const unsubscribeScripts = subscribeScriptEvents(({ type, ...data }) => {
-    events.publish(`script.${type}`, data as unknown as Record<string, unknown>);
-  });
   // Checkpoints: checkpoint.created and checkpoint.restored for one checkpoint, checkpoints.* for the history.
   const unsubscribeCheckpoints = subscribeCheckpointEvents((e) => {
     const type: DaemonEventType = e.type === "created" || e.type === "restored" ? `checkpoint.${e.type}` : `checkpoints.${e.type}`;
@@ -351,6 +408,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   rt.onSurfaceChanged(() => {
     for (const s of rt.sessions.list()) follow(s);
   });
+
+  // ── Plugin UI ───────────────────────────────────────────────────
+  // Every loaded plugin's record, across this project's sessions, and the
+  // views they serve. plugins.ui.changed tells a client to read them again.
+  const loadedPluginRecords = () => rt.loads.all().flatMap((l) => l.surface.pluginRecords);
+  const uiFingerprint = (): string => viewsFingerprint(loadedPluginRecords().flatMap((r) => (r.status === "active" ? r.ui?.views ?? [] : [])));
+  let lastUiFingerprint = uiFingerprint();
+  rt.onSurfaceChanged(() => {
+    const now = uiFingerprint();
+    if (now === lastUiFingerprint) return;
+    lastUiFingerprint = now;
+    events.publish("plugins.ui.changed", { hash: now, restartRequired: false });
+  });
+  // The second loopback listener: the origin a web host renders views in.
+  let sandboxProxy: SandboxProxy | null = null;
+  try {
+    sandboxProxy = await startSandboxProxy();
+  } catch (e) {
+    warn("daemon", "the plugin view sandbox proxy could not listen; plugin views cannot render in a web host", e);
+  }
 
   // ── MCP over WebSocket ──────────────────────────────────────────
   const wss = new WebSocketServer({ noServer: true });
@@ -378,10 +455,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     const sessionId = sessionIds.get(req) ?? randomUUID();
     // A client can open its session read-only, so no call slips through before it sets the mode.
     const access = new SessionAccess(parseSessionAccessMode(req.headers[DAEMON_HEADERS.access]));
-    const { server, dispose } = createMcpServer(rt, { access, sessionId });
+    const parentHeader = req.headers[DAEMON_HEADERS.parent];
+    const parent = typeof parentHeader === "string" && parentHeader.trim() !== "" ? parentHeader.trim() : undefined;
+    const { server, dispose } = createMcpServer(rt, { access, sessionId, ...(parent ? { parent } : {}) });
     // The MCP client's own name once it has introduced itself, else what the shim said.
     const client = (): string => server.server.getClientVersion()?.name ?? header;
     mcpSessions.set(sessionId, { client, connectedAt: new Date().toISOString(), access });
+    // A participant in requests to stop the editor from the moment it connects (#2075).
+    rt.sessions.disruptions.opened({ id: sessionId, label: header, ...(parent ? { parent } : {}) });
 
     // Every call, attributed by client, for the activity feed.
     const started = new Map<string | number, { at: number; label: CallLabel }>();
@@ -414,6 +495,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       // A session that ends gives up its asset leases, so nobody waits out a holder that is gone.
       const released = rt.sessions.leases.releaseHolder(sessionId);
       if (released > 0) events.publish("leases.released", { session: sessionId, count: released });
+      // And its hold and votes, so nobody waits on a session that is gone.
+      rt.sessions.disruptions.closed(sessionId);
+      // Its execute_python log can never be reported now, so it goes too.
+      dropHolderWorkarounds(sessionId);
       dispose();
       void server.close().catch(() => {});
       events.publish("client.disconnected", { client: client(), clients, session: sessionId });
@@ -489,7 +574,37 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   // ── Editor operations ───────────────────────────────────────────
   // The daemon owns these, so it can say beforehand why the editor is about to
   // go away and the disconnect is classified as that rather than guessed.
-  const editorOp = async (op: string): Promise<Record<string, unknown>> => {
+  // A stop, restart or rebuild is one consent request for the whole operation,
+  // and its steps run under that grant (#2075). Start takes nothing away.
+  const editorOp = async (op: string, consent: EditorOpConsent = {}): Promise<Record<string, unknown>> => {
+    if (op === "start" || !rt.sessions.disruptions.enforcing) return runEditorOp(op);
+    const registry = rt.sessions.disruptions;
+    const disruptive = op as "stop" | "restart" | "rebuild";
+    const caller = consent.caller ?? currentDisruptionCaller(processCaller("ue-mcp daemon"));
+    const action = consent.action ?? `editor operation ${op}`;
+    if (consent.force) {
+      const opened = registry.request(caller, disruptive, action, { person: true, ...(consent.reason ? { reason: consent.reason } : {}) });
+      if (opened.state !== "approved") registry.override(opened.id, "approve", consent.force);
+    }
+    const decision = askConsent(registry, disruptive, action, {
+      caller,
+      ...(consent.person ? { person: true } : {}),
+      ...(consent.subagents ? { subagents: consent.subagents } : {}),
+      ...(consent.reason ? { reason: consent.reason } : {}),
+    });
+    if (!decision.proceed) {
+      events.publish("editor.operation", { op, step: "consent", phase: "failed", reason: decision.message, request: decision.request.id });
+      return { op, steps: [{ step: "consent", ok: false, result: decision.message, reason: decision.message }], request: decision.request };
+    }
+    const request = decision.request;
+    if (!request) return runEditorOp(op);
+    try {
+      return { ...(await withDisruptionGrant(request.id, () => runEditorOp(op))), request: registry.get(request.id) ?? request };
+    } finally {
+      registry.complete(request.id);
+    }
+  };
+  const runEditorOp = async (op: string): Promise<Record<string, unknown>> => {
     const step = async (category: string, action: string) => {
       const name = `${category}.${action}`;
       events.publish("editor.operation", { op, step: name, phase: "started" });
@@ -507,7 +622,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
         events.publish("editor.operation", { op, step: name, phase: "failed", reason: failure });
       }
       // `reason` is the failure in one paragraph, so a UI can show it without parsing `result`.
-      return { step: name, ok: failure === null, result: body, ...(failure === null ? {} : { reason: failure }) };
+      return {
+        step: name,
+        ok: failure === null,
+        result: body,
+        ...(failure === null ? {} : { reason: failure }),
+        ...(failure !== null && buildFailedOnHeldLog(served.outcome.data) ? { logHeld: true } : {}),
+      };
     };
     if (op === "start") return { op, steps: [await step("editor", "start_editor")] };
     if (op === "stop") return { op, steps: [await step("editor", "stop_editor")] };
@@ -525,12 +646,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     const built = await step("project", "build");
     steps.push(built);
     // A failed build leaves the editor down rather than launching it on modules that were never built.
-    if (built.ok) steps.push(await step("editor", "start_editor"));
+    // One that stopped on UnrealBuildTool's held log compiled nothing and left the binaries the
+    // editor last ran on, so the editor comes back on them and only the build is reported failed (#1903).
+    if (built.ok || built.logHeld) steps.push(await step("editor", "start_editor"));
     else expected.clear();
     return { op, steps };
   };
-  // Flow tasks editor.restart and editor.rebuild go through the same announced operations.
+  // Flow tasks editor.restart and editor.rebuild go through the same announced
+  // operations, asked as the session whose flow runs them.
   rt.sessions.editorOperation = async (op) => (await editorOp(op)) as { steps: Array<{ step: string; ok: boolean; result: string }> };
+
+  // Requests and holds on the event stream, for a UI or an external runtime to follow.
+  const unsubscribeDisruptions = rt.sessions.disruptions.onChange((change) => {
+    if (change.type === "hold") events.publish("disruption.hold", { ...change.session });
+    else events.publish(`disruption.${change.type}`, { ...change.request } as unknown as Record<string, unknown>);
+  });
 
   // ── Native dialogs ──────────────────────────────────────────────
   // Win32 boxes the editor process shows, read from outside it by the window
@@ -562,6 +692,41 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   const projector = new ContextProjector(rt);
   const actionEffects = (categories?: string[]) => actionEffectInfo(enabledGraph(rt), rt.loads.dispatchUnion.tools, categories);
 
+  // ── The Playtest Hub ────────────────────────────────────────────
+  // One per project, under its data folder. Extensions bring a client's own
+  // pieces through api.hub.configure; the hub is built once they have.
+  const hubHolder = new HubHolder((client) => createDaemonHub({
+    projectDir,
+    dataDir: path.join(userDir(), "data", projectKey(projectDir)),
+    events,
+    callAction: async (category, action, args) => {
+      const r = await rt.callAction(category, action, args);
+      return { isError: !!r.isError, content: r.content };
+    },
+    editors: () => rt.sessions.list().map((s) => ({ connected: s.bridge.isConnected })),
+    dialogs: () => rt.sessions.list().filter((s) => existingGuard(s)?.current).length,
+    log: { warn: (message, detail) => warn("hub", message, detail) },
+    headless: ownHeadlessRunner({ projectDir, dataDir: path.join(userDir(), "data", projectKey(projectDir)), log: { warn: (message, detail) => warn("hub", message, detail) } }),
+    // The consent ledger: the hub defers to other sessions' holds and transactions, and to an open request to stop, restart or rebuild.
+    consent: {
+      sessions: () => {
+        const registry = rt.sessions.disruptions;
+        const now = Date.now();
+        return registry.activities().filter((a) => a.id !== registry.processId).map((a) => ({
+          label: a.label,
+          hold: a.hold?.reason ?? null,
+          transactions: a.transactions,
+          busy: a.inflight.length,
+          idleMs: a.lastCallAt ? now - Date.parse(a.lastCallAt) : null,
+        }));
+      },
+      disruptions: () => rt.sessions.disruptions.list()
+        .filter((r) => r.state === "pending" || r.state === "confirm" || r.state === "approved")
+        .map((r) => ({ label: r.requester.label, op: describeOp(r.op) })),
+    },
+  }, client));
+  const unregisterHub = registerHub(projectDir, hubHolder);
+
   // ── UI bundles and extensions ───────────────────────────────────
   const ui = new UiBundleStore(DAEMON_API_VERSION, opts.uiDir);
   const refusedExtensions: RefusedExtension[] = [];
@@ -591,6 +756,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       },
       route: (method, routePath, handler) => {
         routes.push({ method, path: routePath, handler });
+      },
+      hub: {
+        configure: (options) => hubHolder.configure(options),
       },
       callAction: async (category, action, args, callOpts) => {
         const r = await rt.callAction(category, action, args, callOptions(callOpts));
@@ -632,7 +800,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
         },
       },
       editors: () => editors(),
-      editorOperation: (op) => editorOp(op),
+      editorOperation: (op, o) => editorOp(op, {
+        caller: o?.session && typeof o.session.id === "string" && o.session.id !== ""
+          ? { id: o.session.id, label: o.session.label ?? o.session.id, ...(o.session.parent ? { parent: o.session.parent } : {}) }
+          : { id: `ext:${name}`, label: name },
+        ...(o?.person ? { person: true } : {}),
+        ...(o?.subagents === "none" || o?.subagents === "paused" ? { subagents: o.subagents } : {}),
+        ...(o?.reason ? { reason: o.reason } : {}),
+        action: `${name} editorOperation ${op}`,
+      }),
       setBusy,
       ui: {
         trustKey: (pem) => ui.trustKey(pem, name),
@@ -690,6 +866,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   // One that failed to activate no longer holds its bundles back.
   ui.setOwners(extensions.map(uiOwner));
   for (const o of uiOwners) if (!extensions.some((x) => x.name === o.name)) services.revokeOwner(o.name);
+  // Built now, so its queue and timers run whether or not anyone has asked it anything.
+  hubHolder.get();
 
   // ── Routes ──────────────────────────────────────────────────────
   const errorBody = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
@@ -709,12 +887,138 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     }
     return { status: 200, headers: { "content-type": contentType(file), "cache-control": "no-cache", "x-content-type-options": "nosniff" }, file };
   };
-  const editorRoute = (op: "start" | "stop" | "restart" | "rebuild"): RouteHandlers["editor.start"] => async () => {
+  // A request on these routes is a person's (a button in Studio or the
+  // Launcher), so it owes no subagent attestation; it still waits for the
+  // sessions using the editor, unless it names an approved request or forces.
+  const httpCaller = (requester: unknown): DisruptionCaller => {
+    const label = typeof requester === "string" && requester.trim() !== "" ? requester.trim().slice(0, 80) : "a person";
+    return { id: `http:${label}`, label };
+  };
+  const editorRoute = (op: "start" | "stop" | "restart" | "rebuild"): RouteHandlers["editor.start"] => async (r) => {
     try {
-      return ok(await editorOp(op));
+      const b = objectBody(await r.body().catch(() => undefined));
+      const named = typeof b.requestId === "string" ? rt.sessions.disruptions.get(b.requestId) : null;
+      if (typeof b.requestId === "string" && !named) return { status: 404, body: { error: `No disruption request '${b.requestId}'. ${describeRoute("disruptions.list")} lists them.` } };
+      const caller = named ? named.requester : httpCaller(b.requester);
+      const out = await editorOp(op, {
+        caller,
+        person: true,
+        action: `POST ${routePath(`editor.${op}`)}`,
+        ...(typeof b.reason === "string" ? { reason: b.reason } : {}),
+        ...(b.force === true ? { force: caller.label } : {}),
+      });
+      const steps = out.steps as Array<{ step: string }> | undefined;
+      if (steps?.[0]?.step === "consent") {
+        const request = out.request as { id: string };
+        return {
+          status: 409,
+          body: {
+            ...out,
+            error: `${String((out.steps as Array<{ reason: string }>)[0].reason)}\nA person can run it anyway with { "force": true }, or approve it with ${describeRoute("disruptions.approve").replace("<id>", request.id)} and send { "requestId": "${request.id}" }.`,
+          },
+        };
+      }
+      return ok(out);
     } catch (e) {
       return { status: 500, body: errorBody(e) };
     }
+  };
+  const disruptionError = (e: unknown): RouteResult => {
+    if (e instanceof DisruptionError) return { status: e.kind === "not_found" ? 404 : 409, body: { error: e.message } };
+    throw e;
+  };
+  const participantOf = (raw: unknown): DisruptionCaller | null => {
+    if (typeof raw !== "string" || raw === "") return null;
+    const known = rt.sessions.disruptions.activities().find((a) => a.id === raw);
+    return { id: raw, label: known?.label ?? raw, ...(known?.parent ? { parent: known.parent } : {}) };
+  };
+  const disruptionRoutes: Pick<RouteHandlers,
+    "disruptions.list" | "disruptions.request" | "disruptions.participant" | "disruptions.hold" | "disruptions.release"
+    | "disruptions.vote" | "disruptions.confirm" | "disruptions.approve" | "disruptions.deny"> = {
+    "disruptions.list": () => {
+      const registry = rt.sessions.disruptions;
+      return ok({ enforcing: registry.enforcing, config: registry.config, requests: registry.list(), sessions: registry.activities() });
+    },
+    "disruptions.request": async (r) => {
+      const b = objectBody(await body400(r));
+      if (typeof b.op !== "string" || !DISRUPTIVE_OPS.includes(b.op as DisruptiveOp)) {
+        return { status: 400, body: { error: `op is one of ${DISRUPTIVE_OPS.join(", ")}` } };
+      }
+      const participant = participantOf(b.participant);
+      const subagents = b.subagents === "none" || b.subagents === "paused" ? b.subagents : undefined;
+      const view = rt.sessions.disruptions.request(participant ?? httpCaller(b.requester), b.op as DisruptiveOp, `POST ${routePath("disruptions.request")}`, {
+        ...(typeof b.reason === "string" ? { reason: b.reason } : {}),
+        ...(subagents ? { subagents } : {}),
+        person: participant === null,
+      });
+      return ok(view);
+    },
+    "disruptions.participant": async (r) => {
+      const id = r.params.id;
+      const registry = rt.sessions.disruptions;
+      if (r.method === "DELETE") {
+        const known = registry.has(id);
+        registry.closed(id);
+        return known ? ok({ id, removed: true }) : { status: 404, body: { error: `No participant '${id}'.` } };
+      }
+      if (r.method !== "PUT" && r.method !== "POST") return { status: 405, body: { error: "PUT registers or reports; DELETE removes" } };
+      const b = objectBody(await body400(r));
+      if (b.busy !== undefined && !(Array.isArray(b.busy) && b.busy.every((x) => typeof x === "string"))) {
+        return { status: 400, body: { error: "busy is a list of what the participant is doing, such as [\"blueprint.add_variable\"]; [] is idle" } };
+      }
+      const label = typeof b.label === "string" && b.label !== "" ? b.label : participantOf(id)!.label;
+      registry.report({ id, label, ...(typeof b.parent === "string" && b.parent !== "" ? { parent: b.parent } : {}) }, {
+        ...(Array.isArray(b.busy) ? { busy: b.busy as string[] } : {}),
+        ...(typeof b.pie === "boolean" ? { pie: b.pie } : {}),
+        ...(typeof b.transactions === "number" ? { transactions: b.transactions } : {}),
+      });
+      return ok(registry.activities().find((a) => a.id === id));
+    },
+    "disruptions.hold": async (r) => {
+      const b = objectBody(await body400(r));
+      if (typeof b.reason !== "string" || b.reason.trim() === "") return { status: 400, body: { error: "reason says why the editor must stay up" } };
+      const hold = rt.sessions.disruptions.hold(participantOf(r.params.id)!, b.reason.trim(), typeof b.ttlSeconds === "number" ? b.ttlSeconds : undefined);
+      return ok({ id: r.params.id, reason: hold.reason, expiresAt: new Date(hold.expiresAt).toISOString() });
+    },
+    "disruptions.release": (r) => ok({ id: r.params.id, ...rt.sessions.disruptions.release(participantOf(r.params.id)!) }),
+    "disruptions.vote": async (r) => {
+      const b = objectBody(await body400(r));
+      const participant = participantOf(b.participant);
+      if (!participant) return { status: 400, body: { error: "participant is the id of the session answering" } };
+      if (!DISRUPTION_VOTES.includes(b.vote as DisruptionVote)) return { status: 400, body: { error: `vote is one of ${DISRUPTION_VOTES.join(", ")}` } };
+      try {
+        return ok(rt.sessions.disruptions.vote(participant, r.params.id, b.vote as DisruptionVote, typeof b.reason === "string" ? b.reason : ""));
+      } catch (e) {
+        return disruptionError(e);
+      }
+    },
+    "disruptions.confirm": async (r) => {
+      const b = objectBody(await body400(r));
+      const participant = participantOf(b.participant);
+      if (!participant) return { status: 400, body: { error: "participant is the id of the session that asked" } };
+      if (b.subagents !== "none" && b.subagents !== "paused") return { status: 400, body: { error: "subagents is none or paused" } };
+      try {
+        return ok(rt.sessions.disruptions.attest(participant, r.params.id, b.subagents));
+      } catch (e) {
+        return disruptionError(e);
+      }
+    },
+    "disruptions.approve": async (r) => {
+      const b = objectBody(await r.body().catch(() => undefined));
+      try {
+        return ok(rt.sessions.disruptions.override(r.params.id, "approve", typeof b.by === "string" && b.by !== "" ? b.by : "a person"));
+      } catch (e) {
+        return disruptionError(e);
+      }
+    },
+    "disruptions.deny": async (r) => {
+      const b = objectBody(await r.body().catch(() => undefined));
+      try {
+        return ok(rt.sessions.disruptions.override(r.params.id, "deny", typeof b.by === "string" && b.by !== "" ? b.by : "a person"));
+      } catch (e) {
+        return disruptionError(e);
+      }
+    },
   };
   const sessionAccess: RouteHandlers["sessions.access"] = async (r) => {
     const id = r.params.id;
@@ -843,11 +1147,33 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     "editor.stop": editorRoute("stop"),
     "editor.restart": editorRoute("restart"),
     "editor.rebuild": editorRoute("rebuild"),
+    ...disruptionRoutes,
     ...checkpointRoutes(rt.sessions),
     ...journalRoutes(rt.sessions),
+    ...hubRoutes(() => hubHolder.get()),
     ...toolsRoutes(rt),
     // The project's ue-mcp plugins: list, registry catalog, install, update, uninstall.
-    ...pluginRoutes({ projectDir, onChanged: () => events.publish("plugins.changed", {}) }),
+    ...pluginRoutes({
+      projectDir,
+      onChanged: () => {
+        events.publish("plugins.changed", {});
+        // The plugin set loads on restart, so the UI changes then; a client can say so now.
+        events.publish("plugins.ui.changed", { hash: uiFingerprint(), restartRequired: true });
+      },
+    }),
+    // The views plugins ship, and the calls those views make (#1963).
+    ...pluginUiRoutes({
+      records: loadedPluginRecords,
+      callAction: async (category, action, args) => {
+        const r = await rt.callAction(category, action, args);
+        return { content: r.content, isError: !!r.isError };
+      },
+      callTool: async (tool, input) => {
+        const r = await rt.callTool(tool, input);
+        return { content: r.content, isError: !!r.isError };
+      },
+      proxy: () => (sandboxProxy ? { origin: sandboxProxy.origin, url: sandboxProxy.url } : null),
+    }),
     "flows": async ({ req, res, url, path: routed }) => {
       try {
         const handled = await handleFlowRoute(rt.flowRequest, req, res, routed.slice("/v1".length), url);
@@ -943,24 +1269,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     info("daemon", "handoff requested; exiting once no call is in flight");
     // Bounded: a call that never returns would leave this daemon running beside its successor.
     if (!(await drainInflight(inflight, HANDOFF_DRAIN_MS))) warn("daemon", `${inflight()} call(s) still in flight after ${HANDOFF_DRAIN_MS / 1000}s; handing off anyway`);
-    await shutdown("handed off to a newer daemon");
+    await shutdown("handed off to a newer daemon", { handoff: true });
   }
 
   /** The opt-in flow HTTP surface (ue-mcp.http), served by whichever process serves the project. */
   let flowHttp: { close(cb: () => void): void } | null = null;
 
-  function shutdown(reason: string): Promise<void> {
+  function shutdown(reason: string, o: { handoff?: boolean } = {}): Promise<void> {
     if (closing) return closing;
     closing = (async () => {
       info("daemon", `stopping: ${reason}`);
       events.publish("daemon.stopping", { reason });
+      // The hub's playtest stops and the PIE it started ends, while the editor is still reachable. A successor daemon follows a
+      // running playtest again, so a handoff leaves it. Bounded: an editor that does not answer must not hold the daemon open.
+      if (!o.handoff) {
+        const stopped = await Promise.race([
+          hubHolder.shutdown().then(() => true, (e: unknown) => (warn("hub", "the playtest could not be stopped on shutdown", e), true)),
+          new Promise<false>((r) => setTimeout(() => r(false), HUB_SHUTDOWN_MS).unref()),
+        ]);
+        if (!stopped) warn("hub", `the playtest was still stopping after ${HUB_SHUTDOWN_MS / 1000}s; stopping the daemon anyway`);
+      }
       clearInterval(idleTimer);
       clearInterval(stallTimer);
       for (const t of updateTimers) clearTimeout(t);
       unsubscribeFlows();
-      unsubscribeScripts();
       unsubscribeCheckpoints();
-      stopAllScriptWatches();
+      unsubscribeDisruptions();
+      unregisterHub();
+      hubHolder.dispose();
       unsubscribeDialogs();
       for (const x of extensions) {
         await Promise.resolve(x.dispose?.()).catch((e) => warn("extension", `${x.name} dispose failed`, e));
@@ -972,6 +1308,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       for (const ws of wss.clients) ws.close(1001, "daemon stopping");
       for (const s of rt.sessions.list()) s.bridge.disconnect();
       if (flowHttp) await new Promise<void>((r) => flowHttp!.close(() => r()));
+      if (sandboxProxy) await sandboxProxy.close();
       await new Promise<void>((r) => httpServer.close(() => r()));
     })();
     return closing;
@@ -1093,6 +1430,8 @@ export async function runDaemon(projects: string[]): Promise<number> {
 
 /** How long a daemon asked to hand off waits for its calls; under the 120 s its successor waits for it. */
 const HANDOFF_DRAIN_MS = 90_000;
+/** How long a shutdown waits for the hub to stop its playtest and the PIE that playtest started. */
+const HUB_SHUTDOWN_MS = 10_000;
 
 /** A live same-or-newer daemon published by another process, other than `ignorePid`. */
 function rivalDaemon(projectDir: string, version: string, ignorePid?: number): DaemonDiscovery | null {

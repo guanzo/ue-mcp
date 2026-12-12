@@ -2,12 +2,13 @@
 import { z } from "zod";
 import type { ToolDef, ToolContext } from "../surface/tool-types.js";
 import { categoryTool } from "../surface/category-tool.js";
-import { directive } from "../core/directive.js";
+import { directive, isDirectiveResponse } from "../core/directive.js";
 import { submitFeedback, type SubmitResult } from "../feedback/github-app.js";
 import { readUserAuth } from "../github/auth.js";
 import { getWorkarounds, clearWorkarounds, type WorkaroundScopeSource } from "./editor/workaround-tracker.js";
 import { scrubSecrets } from "../feedback/secret-scrub.js";
 import { privacyScrub } from "../feedback/privacy-scrub.js";
+import { titleTooLong } from "../feedback/title-limit.js";
 import { deferSubmission, deleteDeferred } from "../feedback/feedback-deferred.js";
 import {
   writeFallbackReport,
@@ -21,6 +22,7 @@ import { warn } from "../core/log.js";
 import { routeFeedback, type RoutingDecision } from "../feedback/feedback-routing.js";
 import { CORE_REPO, newIssueUrl, parseRepoSlug, repoSlug, sameRepo, type GitHubRepo } from "../github/repos.js";
 import { readEnv } from "../core/env.js";
+import { recordPosted, similarPosted } from "../feedback/feedback-history.js";
 
 /**
  * The feedback mode for this session's project (config/modes.ts). The agent
@@ -64,6 +66,8 @@ export function validateSubmission(
   if (t.length < 10) {
     return { code: "title_too_short", message: `Title must be at least 10 characters describing the specific tool gap (got ${t.length}).` };
   }
+  const tooLong = titleTooLong(t);
+  if (tooLong) return { code: "title_too_long", message: tooLong };
   if (PLACEHOLDER_TITLE_RE.test(t)) {
     return { code: "placeholder_title", message: `Title "${t}" is a placeholder. Titles must name a specific gap (e.g. "blueprint.set_class_default does not save asset").` };
   }
@@ -206,6 +210,8 @@ function assemblePayload(
   scope?: WorkaroundScopeSource,
   /** The categories a report can be labelled with: the addressed editor's graph. */
   categories: readonly ToolDef[] = [],
+  /** False leaves the session log out; pythonWorkaround alone carries the call. */
+  includeLog = true,
 ): AssembledPayload {
   const sections: string[] = ["## Summary", summary];
 
@@ -223,7 +229,8 @@ function assemblePayload(
     );
   }
 
-  const sessionWorkarounds = getWorkarounds(scope);
+  // Only the reporting MCP session's own calls on the reporting editor (#1997).
+  const sessionWorkarounds = includeLog ? getWorkarounds(scope) : [];
   if (sessionWorkarounds.length > 0) {
     sections.push("", "## Session Workaround Log", `${sessionWorkarounds.length} execute_python call(s) this session:`, "");
     for (const w of sessionWorkarounds) {
@@ -495,6 +502,15 @@ function renderSubmitResult(ctx: ToolContext, result: SubmitResult, target: Subm
     // The body has shipped, so drop the session log: a follow-up must not
     // re-bundle the same execute_python calls into a second issue.
     clearWorkarounds(ctx);
+    recordPosted({
+      title: target.title,
+      repo: slug,
+      number: result.number,
+      url: result.url,
+      author: result.authoredAs === "user" ? result.authoredBy : "bot",
+      project: ctx.project?.projectName ?? null,
+      ...(target.pendingId ? { savedId: target.pendingId } : {}),
+    });
     const who = result.authoredAs === "user" ? `@${result.authoredBy}` : "bot";
     return {
       message: `Feedback submitted to ${slug} as ${who}${VIA_SUFFIX[target.via]}.`,
@@ -642,6 +658,25 @@ async function submitWithConfirmToken(ctx: ToolContext, token: string) {
         kind: "feedback.blocked",
         requiredActions: ["ask_user_to_reread_confirm_token", "do_not_guess_confirm_token"],
         context: { code: "unknown_confirm_token" },
+      },
+    );
+  }
+
+  // A report saved before submit checked the length would only be refused by the service (#1995).
+  const tooLong = titleTooLong(entry.title);
+  if (tooLong) {
+    return directive(
+      [
+        `[FEEDBACK NOT SUBMITTED - TITLE TOO LONG]`,
+        `${tooLong}`,
+        `The report is still saved (id ${entry.id}). Edit its "title" field in the saved`,
+        `.json, then hand the same token back, or file a new report with a shorter title.`,
+      ].join("\n"),
+      { submitted: false, code: "title_too_long", id: entry.id },
+      {
+        kind: "feedback.blocked",
+        requiredActions: ["shorten_saved_report_title"],
+        context: { code: "title_too_long" },
       },
     );
   }
@@ -955,7 +990,27 @@ async function submitInteractive(ctx: ToolContext, s: PreparedSubmission) {
 }
 
 /** feedback(submit): validate, route and assemble, then hand off by mode. */
+/**
+ * feedback(submit), with reports this machine already posted under a close
+ * title named on the answer (#1996), so an agent can see it may be filing the
+ * same gap again and point at the existing issue instead.
+ */
 async function submit(ctx: ToolContext, params: Record<string, unknown>) {
+  const title = typeof params.title === "string" ? params.title : "";
+  const similar = title ? similarPosted(title) : [];
+  const out = await submitReport(ctx, params);
+  if (similar.length === 0 || typeof out !== "object" || out === null) return out;
+  const note = similar.map((s) => ({ title: s.title, issue_url: s.url, posted_at: s.postedAt, similarity: s.similarity }));
+  const holder = isDirectiveResponse(out) ? out.result : out;
+  if (typeof holder === "object" && holder !== null && !Array.isArray(holder)) {
+    (holder as Record<string, unknown>).similar_posted = note;
+    (holder as Record<string, unknown>).similar_posted_note =
+      "This machine already posted reports with a close title. If one of them is the same gap, comment there instead of filing again.";
+  }
+  return out;
+}
+
+async function submitReport(ctx: ToolContext, params: Record<string, unknown>) {
   // #991: a token the user read out of a saved report posts the STORED bytes,
   // not whatever is in params now, so the body cannot drift after approval.
   const confirmToken = (params.confirmToken as string | undefined) ?? "";
@@ -969,6 +1024,7 @@ async function submit(ctx: ToolContext, params: Record<string, unknown>) {
   const idealTool = params.idealTool as string | undefined;
   // Enum, default "user" per the schema. Missing == "user".
   const author: AuthorIntent = params.author === "bot" ? "bot" : "user";
+  const includeLog = params.includeWorkarounds !== "none";
 
   const rejection = validateSubmission(title, summary, pythonWorkaround, idealTool, getWorkarounds(ctx).length);
   if (rejection) {
@@ -1019,10 +1075,13 @@ async function submit(ctx: ToolContext, params: Record<string, unknown>) {
     routing,
     ctx,
     builtInGraph(ctx) ?? [],
+    includeLog,
   );
 
-  const saveFallback = (reason: string): FallbackReport =>
-    writeFallbackReport({
+  // The saved report now holds the session's calls, so the next report starts
+  // from an empty log rather than carrying the same calls again (#1997).
+  const saveFallback = (reason: string): FallbackReport => {
+    const report = writeFallbackReport({
       title: payload.title,
       body: payload.body,
       labels: labelsForRepo(payload.labels, targetRepo),
@@ -1032,6 +1091,9 @@ async function submit(ctx: ToolContext, params: Record<string, unknown>) {
       author,
       reason,
     });
+    clearWorkarounds(ctx);
+    return report;
+  };
 
   // Asked as a capability, not as "is there a function": the server builds
   // the gate before any client connects, so ctx.elicit is always defined.
@@ -1107,7 +1169,7 @@ export const feedbackTool: ToolDef = categoryTool(
       effect: "mutate",
       offline: "Posts to a GitHub tracker. It needs the network and a user approval prompt, not an editor.",
       addressesServer: true,
-      params: { required: ["title", "summary"], optional: ["pythonWorkaround", "idealTool", "author", "repo", "confirmToken"] },
+      params: { required: ["title", "summary"], optional: ["pythonWorkaround", "idealTool", "includeWorkarounds", "author", "repo", "confirmToken"] },
       description:
         "Submit feedback about a tool gap (missing action, wrong behavior, crash, or a case you had to work around). Provide a specific title and a summary; pythonWorkaround and idealTool are optional enrichment, not prerequisites. Checks the plugin registry first and files against the owning plugin's repo when one matches, then blocks on an MCP elicitation prompt that asks the USER (not the agent) to approve or decline the exact payload - and to override the tracker - before anything is posted to GitHub. If the client cannot show that form (it never advertised elicitation, it throws, or it auto-answers in milliseconds without rendering anything), nothing is lost: the report is written to disk and the result carries a prefilled GitHub issue URL for the user to click.",
       handler: submit,
@@ -1178,7 +1240,7 @@ export const feedbackTool: ToolDef = categoryTool(
   {
     title: z
       .string()
-      .describe("Short title describing the tool gap (do not include project-specific details)."),
+      .describe("Short title describing the tool gap, 10 to 200 characters (do not include project-specific details)."),
     summary: z
       .string()
       .describe("What the user was trying to accomplish and why the native tool couldn't handle it."),
@@ -1190,6 +1252,12 @@ export const feedbackTool: ToolDef = categoryTool(
       .string()
       .optional()
       .describe("What tool/action should have handled this natively (e.g. 'blueprint(action=set_variable_default)')."),
+    includeWorkarounds: z
+      .enum(["session", "none"])
+      .optional()
+      .describe(
+        'Whether the report carries the Session Workaround Log. "session" (default): the execute_python calls this session made on this editor since its last report. "none": leave the log out, so pythonWorkaround alone carries the call behind the gap.',
+      ),
     author: z
       .enum(["user", "bot"])
       .optional()

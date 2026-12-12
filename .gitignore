@@ -105,6 +105,8 @@ venv/
 # Config (keep Config/ directory and non-user .ini files, ignore user-specific configs)
 **/Config/*User*.ini
 **/Config/*User*.ini.backup
+# The test project's per-user defaults are shared settings, not a user's.
+!tests/ue_mcp/Config/DefaultEditorPerProjectUserSettings.ini
 
 # Logs
 *.log
@@ -148,6 +150,12 @@ tests/**/Content/MCPTest/**/*.uasset
 tests/**/Content/MCPTest/**/*.umap
 tests/**/Content/*Test*.uasset
 tests/**/Content/*Test*.umap
+# Level pairs the retired UE.MCP.PIE.Script.MapOpensBeforeRun test saved on
+# every run and never deleted (#2094). Only the committed C247A32A pair is a
+# fixture; the rest are leftovers in existing checkouts.
+tests/ue_mcp/Content/UEMCPTests/ScriptMap/*.umap
+!tests/ue_mcp/Content/UEMCPTests/ScriptMap/L_Other_C247A32A.umap
+!tests/ue_mcp/Content/UEMCPTests/ScriptMap/L_ScriptMap_C247A32A.umap
 
 # Smoke + demo runtime artifacts (recreated on every run; never source-of-truth)
 tests/**/Content/MCP_Home.umap

@@ -1,3 +1,7 @@
+---
+description: "Declaring YAML flows that run actions, shell commands and other flows as one call, with step references, hooks, retries and rollback on failure."
+---
+
 # Flows
 
 A flow is a named sequence of steps declared in YAML and run as one operation. Flows run on [`@db-lyon/flowkit`](https://github.com/db-lyon/flowkit). A step can call any action, run a shell command, run another flow, or run a task you wrote.
@@ -46,11 +50,12 @@ The response carries a `summary` line per step, a `steps` array with what each s
 
 ## Tasks
 
-Every action is a task named `<category>.<action>`: `level.place_actor`, `asset.list`, `project.build`. There are <!-- count:actions -->3721+<!-- /count --> across <!-- count:tools -->31<!-- /count --> categories. A few more are built in:
+Every action is a task named `<category>.<action>`: `level.place_actor`, `asset.list`, `project.build`. There are <!-- count:actions -->4337+<!-- /count --> across <!-- count:tools -->32<!-- /count --> categories. A few more are built in:
 
 | Task | What it does |
 |------|--------------|
 | `shell` | Run a shell command. Options: `command`, `cwd?`, `timeout?` (ms, default 300000). |
+| `wait` | Pause between steps without starting a process. Options: `ms` (up to 3600000). |
 | `editor.restart` | Restart the editor. |
 | `editor.rebuild` | Stop the editor, build, start it again. Leaves the editor down when the build fails. |
 | `agent`, `agent_prompt` | Class paths for [agent steps](#agent-steps). |
@@ -165,7 +170,7 @@ Pass runtime `params` to override step options for one run:
 flow(action="run", flowName="beacon", params={ levelPath: "/Game/MyLevel" })
 ```
 
-With the default `options_scope: flat`, every step receives every param, and a step ignores keys it does not use.
+With the default `options_scope: flat`, every step receives every param. An action step receives only the params that action takes, so one param meant for a capture step does not stop a step that refuses it. A step's own `options` are not filtered, so a misspelled key there is still refused.
 
 ## Step references
 
@@ -290,7 +295,7 @@ An `ignore_failure` step contributes its record too, and a later real failure un
 
 ## When the editor goes away
 
-When the editor crashes, closes or restarts during a run, no further step starts until it is back, for up to `editor_loss_timeout_seconds` (default 300). A step that failed while the editor dropped has an unknown outcome. When the editor returns, a read-only step is run again to verify it; any other step stays unknown. The flow's policy then decides:
+When the editor crashes, closes or restarts during a run, no further step starts until it is back, for up to `editor_loss_timeout_seconds` (default 300). The wait does not apply after the flow's own `editor.stop_editor` step: until the editor is back, every later step starts at once, and a step that needs the editor fails instead of waiting. A step that failed while the editor dropped has an unknown outcome. When the editor returns, a read-only step is run again to verify it; any other step stays unknown. The flow's policy then decides:
 
 ```yaml
 flows:
@@ -431,38 +436,12 @@ Each event is one JSON object per `data:` line:
 | `beacon` | 56 | Builds a shrine scene from individual actions: level, four materials, geometry, lights and camera, under `/Game/Flows/Beacon`. A reference for a long flow. |
 | `neon_shrine` | 19 | The [Neon Shrine demo](neon-shrine-demo.md), one `demo(action="step", stepIndex=N)` per step. Leaves the editor on `/Game/Demo/DemoLevel`. |
 | `neon_shrine_cleanup` | 1 | Removes the Neon Shrine content and switches the editor to `/Game/MCP_Home`. |
-| `playtest` | 8 | Drafts a PIE test script for a target with a model and saves it once the editor accepts it. See [Playtest](#playtest). |
 
 A flow of the same name in your `ue-mcp.yml` overrides a built-in one.
 
 ### Beacon
 
 `beacon` is the long-form example: 56 steps, each one action. Steps 1 to 4 create the level and atmosphere, 5 to 28 author `M_Floor`, `M_Pillar`, `M_Pedestal` and the parameterized emissive `M_Glow`, 29 to 36 place the floor, pedestal, orb and five pillars, 37 to 55 add the sun, pillar lights, spotlight and fill lights, and 56 frames the viewport. Material steps address created nodes with references such as `${steps.10.expressionIndex}`. `flow(action="plan", flowName="beacon")` lists every step.
-
-### Playtest
-
-Drafts a [test script](pie-scripts.md) for a target:
-
-```
-flow(action="run", flowName="playtest", params={ "target": "/Game/Hero/BP_Hero", "context": "the jump lands on the ledge" })
-```
-
-| Param | |
-|---|---|
-| `target` | Required. An asset or class path, or a description matched against the project's Blueprints. |
-| `context` | What to test. |
-| `profile` | The `pie(script_values)` profile whose values the script may watch. |
-| `name`, `package_path` | Where the script is saved. Default `TS_Playtest_<target>` under `/Game/PIEStudio/Scripts`. |
-
-| Step | Task | |
-|---|---|---|
-| 1 | `playtest.gather` | Reads the target Blueprint, the project's input mapping contexts, and `pie(script_values)`. |
-| 2 | `playtest.draft` | An [agent step](#agent-steps) that answers in the script step schema. |
-| 3 | `playtest.check` | `pie(script_validate)` on the draft. A refusal's errors become the next prompt. |
-| 4 to 7 | `playtest.draft`, `playtest.check` | Two more rounds, each only when the last draft was refused. |
-| 8 | `playtest.save` | `pie(script_create)` with the draft that passed. |
-
-When the third draft is refused, the flow fails with its errors and nothing is saved.
 
 ## Agent steps
 
@@ -472,6 +451,8 @@ A task with `class_path: agent` (multi-turn, with tools) or `agent_prompt` (one 
 2. `ANTHROPIC_API_KEY`, with `UE_MCP_FLOW_MODEL` naming the model (default `claude-opus-5-5`) and `ANTHROPIC_BASE_URL` an alternative endpoint.
 
 With neither, the step fails with `No model is configured for flow agent steps.`
+
+Model APIs accept only tool names matching `^[a-zA-Z0-9_-]{1,64}$`, so an agent tool named after an action, such as `level.place_actor`, is shown to the model as `level_place_actor_` plus an 8-character hash, and the model's call runs `level.place_actor`. A provider sees the safe form in `tools` and `toolCalls`.
 
 ```yaml
 tasks:
@@ -550,6 +531,23 @@ A file `class_path` resolves from the folder that holds `ue-mcp.yml`. Dots in th
 
 A `.ts` file needs a Node version that runs TypeScript directly; otherwise compile to `.js`. A loaded class is cached for the session, so restart the server after editing a task file.
 
+### Flows from other projects
+
+A project that declares [`sources:`](config-file.md#sources) runs another project's flows and tasks by their source name: `flow(action="run", flowName="studio:bake")`, or `flow: studio:bake` as a step. They appear in `flow(action="list")` under those names. Inside the source, a task name it does not define, such as `level.place_actor`, runs this project's action, and a `class_path` loads from the source's folder, never from this project's.
+
+To change a borrowed flow for this project, define it under the same name; it deep-merges over the source's:
+
+```yaml
+flows:
+  studio:bake:
+    steps:
+      2:
+        options:
+          destinationPath: /Game/Baked
+```
+
+Use `${path.x}` for an option that names a file. In a source's `ue-mcp.yml` it resolves to `x` under the source's folder. Everywhere else it resolves under the project folder: `ue-mcp.yml`, its overlays, `ue-mcp.local.yml` and `~/.ue-mcp/config.yml` too, not the folder of the global file. A bare relative string is passed to the task unchanged.
+
 ### UeMcpTask reference
 
 ```typescript
@@ -588,10 +586,11 @@ Flows and tasks merge from these layers, later ones winning:
 
 1. Built-in tasks and flows.
 2. Flows and tasks from loaded [plugins](plugins.md).
-3. `~/.ue-mcp/config.yml`.
-4. `ue-mcp.yml`.
-5. `ue-mcp.{env}.yml`, selected by `UE_MCP_ENV` or the `env:` key in the `ue-mcp:` block.
-6. `ue-mcp.local.yml`.
+3. Flows and tasks from [sources](#flows-from-other-projects), named `<source>:<name>`.
+4. `~/.ue-mcp/config.yml`.
+5. `ue-mcp.yml`.
+6. `ue-mcp.{env}.yml`, selected by `UE_MCP_ENV` or the `env:` key in the `ue-mcp:` block.
+7. `ue-mcp.local.yml`.
 
 Objects merge recursively; scalars are replaced. See [Config layering](config-file.md#config-layering).
 

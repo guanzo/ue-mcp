@@ -1,6 +1,9 @@
 // @session per-session: Every category tool is cloned per session and dispatches against the addressed editor.
 import { buildProject } from "../../editor/editor-build.js";
 import { inspectInstall } from "../../editor/install-check.js";
+import { sourceForMismatchedBinary } from "../../editor/bridge-update.js";
+import { clearPendingBuild } from "../../editor/pending-build.js";
+import { consentOptions, projectEditorRunning, withEditorConsent } from "../../dispatch/disruption-gate.js";
 import { specBp } from "../specs/project.generated.js";
 import type { ToolContext, ActionSpec, HandlerActionSpec } from "../../surface/tool-types.js";
 
@@ -14,24 +17,33 @@ export const buildProjectAction: HandlerActionSpec = {
   // #958
   offline: "Runs UnrealBuildTool out of process, which requires the editor to be STOPPED because it cannot link while an editor holds the module DLLs.",
   params: {
-    optional: ["configuration", "platform", "clean"],
+    optional: ["configuration", "platform", "clean", "subagents"],
     notes: {
       configuration: "default Development",
       platform: "default the host platform",
     },
   },
   description:
-    "Build the project's C++ out of process with UnrealBuildTool. Works with the editor STOPPED, which a full rebuild requires (UBT cannot link while an editor holds the module DLLs). Blocks until the build finishes and returns the compiler output. A link that fails because another process holds an output open names the file and the holder under lockedOutputs, with the remedy in the message. (#958)",
+    "Build the project's C++ out of process with UnrealBuildTool. Works with the editor STOPPED, which a full rebuild requires (UBT cannot link while an editor holds the module DLLs). Blocks until the build finishes and returns the compiler output, with UnrealBuildTool's log for this build under logPath (Saved/Logs/UBT-<Target>.txt, so builds of different projects never share one). A link that fails because another process holds an output open names the file and the holder under lockedOutputs, with the remedy in the message. (#958) A prebuilt bridge built for another engine build, or a bridge folder mixing releases, is first replaced by source so the build compiles it for this engine, reported under bridgeSource; that needs a C++ toolchain. (#2072)",
   handler: async (ctx, p) => {
     ctx.project.ensureLoaded();
+    const uproject = ctx.project.projectPath!;
     const lines: string[] = [];
-    const result = await buildProject(ctx.project.projectPath!, {
-      onOutput: (text) => lines.push(text),
-      configuration: p.configuration as string | undefined,
-      platform: p.platform as string | undefined,
-      clean: p.clean as boolean | undefined,
-    });
-    return { ...result, output: lines.join("") };
+    const build = async () => {
+      // A binary bridge built for another engine build cannot be rebuilt as it is; source takes its place (#2072).
+      const bridgeSource = sourceForMismatchedBinary(uproject);
+      const result = await buildProject(uproject, {
+        onOutput: (text) => lines.push(text),
+        configuration: p.configuration as string | undefined,
+        platform: p.platform as string | undefined,
+        clean: p.clean as boolean | undefined,
+      });
+      if (bridgeSource.switched && result.success) clearPendingBuild(uproject);
+      return { ...result, output: lines.join(""), ...(bridgeSource.reasons ? { bridgeSource } : {}) };
+    };
+    // Building under a running editor is a disruption the other sessions agree to (#2075).
+    if (!projectEditorRunning(ctx.project.projectDir, ctx.bridge)) return build();
+    return withEditorConsent(ctx.sessions?.disruptions, "build", "project.build", build, consentOptions(p));
   },
 };
 

@@ -24,6 +24,11 @@ private:
 	// Existing read-only queries
 	static TSharedPtr<FJsonValue> ListAnimAssets(const TSharedPtr<FJsonObject>& Params);
 
+	// #1917: Animation Layer Interfaces, their layers and input poses. AnimationHandlers_Layers.cpp.
+	static TSharedPtr<FJsonValue> CreateAnimLayerInterface(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> AddAnimLayer(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> AddLayerInputPose(const TSharedPtr<FJsonObject>& Params);
+
 	// Real-bone skeleton editing, in AnimationHandlers_Skeleton.cpp. Before
 	// this the bridge could list bones and add virtual ones, and could not
 	// touch a real bone at all. USkeletonModifier batches every hierarchy
@@ -47,6 +52,14 @@ private:
 	static TSharedPtr<FJsonValue> GetPhysicsAssetConstraints(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> SetPhysicsAssetConstraintLimits(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> SetPhysicsAssetBodyMaterial(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> GetPhysicsAssetBodies(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> SetPhysicsAssetBodyShapes(const TSharedPtr<FJsonObject>& Params);
+	// A body for a bone that has none, and its removal, the rollback of the add (#2177).
+	static TSharedPtr<FJsonValue> AddPhysicsAssetBody(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> RemovePhysicsAssetBody(const TSharedPtr<FJsonObject>& Params);
+	// Bodies against the skin they cover, and drawn over the mesh, in AnimationHandlers_PhysicsFit.cpp (#2177).
+	static TSharedPtr<FJsonValue> CheckPhysicsAssetFit(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> CapturePhysicsAssetBodies(const TSharedPtr<FJsonObject>& Params);
 
 	// Read handlers for animation asset types
 	static TSharedPtr<FJsonValue> ReadAnimBlueprint(const TSharedPtr<FJsonObject>& Params);
@@ -140,6 +153,12 @@ private:
 	static TSharedPtr<FJsonValue> ReadControlRigGraph(const TSharedPtr<FJsonObject>& Params);
 	// #619 per-element Control Rig hierarchy metadata (name, type, index, parent)
 	static TSharedPtr<FJsonValue> ReadControlRigHierarchy(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> SetControlRigHierarchyFromAsset(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> SetControlRigPinDefault(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> AddControlRigNode(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> DumpBonePoses(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> MeasurePose(const TSharedPtr<FJsonObject>& Params);
+	static TSharedPtr<FJsonValue> LinkControlRigPins(const TSharedPtr<FJsonObject>& Params);
 	// #1133 Control Rig Blueprint from a skeletal mesh or skeleton, via the engine factory.
 	static TSharedPtr<FJsonValue> CreateControlRig(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> SetControlRigPreviewMesh(const TSharedPtr<FJsonObject>& Params);
@@ -149,6 +168,8 @@ private:
 	static TSharedPtr<FJsonValue> BeginControlRigEdit(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> ReadControlRigEdit(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> CaptureControlRigPose(const TSharedPtr<FJsonObject>& Params);
+	// #1821/#2212 render skeletal meshes posed at animation times or bone rotations, in a preview world
+	static TSharedPtr<FJsonValue> RenderPose(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> ApplyControlRigEdits(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> BakeControlRigEdit(const TSharedPtr<FJsonObject>& Params);
 	static TSharedPtr<FJsonValue> BakeSequenceAnimation(const TSharedPtr<FJsonObject>& Params);
@@ -261,4 +282,8 @@ private:
 	// Planted-foot speed of a clip, which every retarget changes by the target
 	// skeleton's leg-length ratio and so has to be re-measured per clip.
 	static TSharedPtr<FJsonValue> MeasureNaturalSpeed(const TSharedPtr<FJsonObject>& Params);
+
+	// #2190 - height, axes and per-bone frame differences between two rigs.
+	// Lives in AnimationHandlers_CompareRigs.cpp.
+	static TSharedPtr<FJsonValue> CompareRigs(const TSharedPtr<FJsonObject>& Params);
 };

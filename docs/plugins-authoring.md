@@ -1,3 +1,7 @@
+---
+description: "Scaffolding, writing and publishing a plugin: package layout, manifest, categories, tasks, flows, knowledge files and skills."
+---
+
 # Authoring a plugin
 
 How to build and publish a plugin. To use one, see [Using plugins](plugins-using.md). [Native C++ modules](plugins-native-modules.md) have their own page. A plugin can also ship [guards](guards.md), declared in the same shape as a project's.
@@ -101,11 +105,15 @@ knowledge:
 | `inject` | `<built-in category>: { <bare action>: { task, description?, effect?, schema? } }`. |
 | `provides` | See [Providing categories](#providing-categories). |
 | `tasks` | `<task name>: { class_path, description? }`. Every `inject` and `provides` action names one. |
+| `config` | The plugin's own settings and their defaults, any object. See [Plugin config](#plugin-config). |
 | `flows` | See [Flows](#flows). |
 | `knowledge` | `<category>: <path>`. See [Knowledge files](#knowledge-files). |
 | `guards` | See [Guards](guards.md). |
 | `nativeModule` | See [Native C++ modules](plugins-native-modules.md). |
 | `registry` | See [The registry listing](#the-registry-listing). |
+| `displayName` | The name a client shows for the plugin, such as `Tripo Connector`. Defaults to the package name. |
+| `ui` | See [Views and row buttons](#views-and-row-buttons). |
+| `secrets` | See [Secrets](#secrets). |
 
 `effect` says what the action does to the editor. [Guard scopes](guards.md#scopes) are read from it. When it is omitted, the effect is inferred from the action name.
 
@@ -188,11 +196,81 @@ export default class InspectActor extends UeMcpTask<{ actorLabel: string; includ
 }
 ```
 
+- Extend `UeMcpTask`. A class with `run()` and `execute()` that extends neither it nor flowkit's `BaseTask` is refused at load.
 - Compose actions with `this.call("<category>.<action>", params)`, using the action's real parameter names. `this.bridge.call(method, params)` reaches a bridge method no action wraps.
 - Throw on failure; the runtime turns a throw into a failed result.
 - A multi-step mutation can return a `rollback: { taskName, payload }` record so a flow with `rollback_on_failure` can undo it.
 
 The full base class is in the [UeMcpTask reference](flows.md#uemcptask-reference).
+
+## Plugin config
+
+A manifest declares its settings and defaults under `config:`:
+
+```yaml
+config:
+  model: v2
+  limits: { maxFaces: 20000 }
+```
+
+A task reads the result as `this.config`, whether it runs as a tool call, a view call, through the daemon or as a flow step:
+
+```ts
+const { model, limits } = this.config;
+```
+
+A project overrides any key under `pluginConfig.<slug>` in its config, and [Using plugins](plugins-using.md#plugin-config) covers that. Objects merge deeply with the project's values winning, arrays and scalars replace, and `null` removes a key. `this.config` is deep-frozen, so a task cannot change it. `groups` belongs to flow groups and is never part of it. A [guard](guards.md) keeps its own `this.config`, the options it was declared with. The settings are read when the server loads plugins, as group toggles are.
+
+## Views and row buttons
+
+A plugin can ship its own UI as [MCP Apps](https://modelcontextprotocol.io/extensions/apps) views. In this release, a view opens from a button the plugin adds to its own row in a client's list of installed plugins, beside Update and Remove. Studio shows the view in a dialog. Core and Studio hold nothing specific to any plugin: core serves the view and checks its calls, and the client hosts it.
+
+```yaml
+ui:
+  views:
+    settings.html:                    # served as ui://mypfx/settings.html
+      entry: dist/ui/settings.html
+      title: My plugin
+      csp: { connectDomains: [] }     # origins the view may reach; empty is none
+      permissions: []                 # camera, microphone, geolocation, clipboardWrite
+  buttons:
+    - { id: settings, label: Settings, view: ui://mypfx/settings.html }
+
+provides:
+  mypfx:
+    actions:
+      auth_status: { task: mypfx.auth_status, effect: read, visibility: [app] }
+```
+
+- A view is one self-contained HTML file in the package, with its scripts and styles inlined, of at most 2 MB. It is read once when the plugin loads and served at `ui://<actionPrefix>/<view name>`.
+- Build the view with the `App` class from `@modelcontextprotocol/ext-apps` and style it from the host's theme variables (`--color-text-primary`, `--color-background-primary`, `--font-sans`). The view runs in a sandbox on its own origin and reaches nothing but its host.
+- A view calls the plugin's actions with `app.callServerTool({ name: "<action>", arguments })`. Core runs the call only when the action is one this plugin added and its `visibility` includes `app`. A view can never call another plugin's actions or core's.
+- `visibility` is `[model]`, `[app]` or both, which is the default. An action without `model` is on no tool the agent sees and costs no context, which suits the actions only a view needs.
+- A view that cannot be read, or a button that names a missing view, is dropped and reported under `degraded`, and the rest of the plugin loads.
+
+## Secrets
+
+A plugin that needs a credential from the user, such as a service's API key, declares it:
+
+```yaml
+secrets:
+  - name: MYSERVICE_API_KEY           # the environment variable the value is delivered as
+    label: My service API key
+    url: https://myservice.example/keys
+```
+
+Task code reads and changes the value with `this.secrets`:
+
+```ts
+const key = this.secrets.get("MYSERVICE_API_KEY");
+await this.secrets.set("MYSERVICE_API_KEY", value);
+await this.secrets.clear("MYSERVICE_API_KEY");
+this.secrets.status();   // [{ name, label, url, set, source: "env" | "store" | null }]
+```
+
+ue-mcp keeps each value per user in `~/.ue-mcp/plugin-secrets.json`, readable only by the user. When the plugin loads, and on every `set`, the value is put into the server's environment under its name, so a command-line tool the plugin starts reads it without a restart. An environment variable the user set themselves takes precedence and is never overwritten or removed.
+
+Values are redacted from logs and feedback. Return `status()` to a view, never the value. A settings view usually pairs a password field with `app`-only actions that call `set` and `clear`.
 
 ## Flows
 
@@ -238,7 +316,7 @@ description: Use when importing a character with MyPlugin.
 2. `animation(action="list_skeletal_meshes")` to confirm the skeleton
 ```
 
-`ue-mcp plugin install` copies each skill into `.claude/skills/` and `uninstall` removes them. `update`, `ue-mcp init` and `ue-mcp deploy` refresh them and delete skills the new version no longer ships. Ownership is recorded in `.ue-mcp/skills.json`.
+`ue-mcp plugin install` copies each skill into `.claude/skills/` and `uninstall` removes them. `update`, `ue-mcp init` and `ue-mcp deploy` refresh them and delete skills the new version no longer ships. A server start does the same only when the installed package's version differs from the one whose skills were last installed, as after an `npm install` that moved it; a skill you deleted stays deleted until then. Ownership is recorded in `.ue-mcp/skills.json`.
 
 A skill installs under the package's prefix: the package name without `ue-mcp-`, with a scope folded in. `skills/import/` in `ue-mcp-meshy` installs as `meshy-import`, and in `@studio/ue-mcp-foo` as `studio-foo-import`. The installer sets `name:` to match. A name that already starts with the prefix is not prefixed again. A skill directory the user created under the same name is never overwritten.
 

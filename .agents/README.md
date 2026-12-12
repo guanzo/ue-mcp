@@ -4,7 +4,7 @@ Build, test, and release instructions for agents working in this repository.
 
 ## Repo at a glance
 
-- **TS server** (`src/`) - the MCP server. Wraps the UE bridge over WebSocket, exposes <!-- count:tools -->31<!-- /count --> category tools with <!-- count:actions -->3721+<!-- /count --> actions. The numbers between those markers are stamped by `npm run generate` (`scripts/generate-tool-metadata.ts`) from `ALL_TOOLS`; do not hand-edit them, and do not remove the markers, because a hand-written count here is the first thing every agent reads and the last thing anyone remembers to update.
+- **TS server** (`src/`) - the MCP server. Wraps the UE bridge over WebSocket, exposes <!-- count:tools -->32<!-- /count --> category tools with <!-- count:actions -->4337+<!-- /count --> actions. The numbers between those markers are stamped by `npm run generate` (`scripts/generate-tool-metadata.ts`) from `ALL_TOOLS`; do not hand-edit them, and do not remove the markers, because a hand-written count here is the first thing every agent reads and the last thing anyone remembers to update.
 - **C++ plugin** (`plugin/ue_mcp_bridge/`) - the editor-side bridge. Lives in `Private/Handlers/<Category>/*.cpp`, registers actions with `FMCPHandlerRegistry`.
 - **Test project** (`tests/ue_mcp/`) - the dedicated UE project used for smoke testing. The plugin is deployed here from `plugin/` via the deployer. This is the **only** safe target for live tests.
 - **Docs** (`docs/`) - MkDocs site. Release bodies are drafted outside the repo (see Release process).
@@ -13,7 +13,7 @@ Edit only under `plugin/ue_mcp_bridge/`. The deployer syncs to `tests/ue_mcp/Plu
 
 ### The in-editor client lives elsewhere
 
-The paid in-editor client (its UI, the daemon extension that runs its agent, the `UE_MCP_Studio` editor plugin, the model gateway and billing) lives in the private `db-lyon/ue-mcp-studio` repo. Dependencies run one way:
+The in-editor client, Studio (its UI and the daemon extension that runs its agent), lives in the public, MIT-licensed `db-lyon/ue-mcp-studio` repo, and its `UE_MCP_Studio` editor plugin in `db-lyon/ue-mcp-studio-plugin`. Studio is free; Remote control is a paid add-on. The model gateway and billing live in the private `db-lyon/ue-mcp-gateway` repo. Dependencies run one way:
 
 - This repo never depends on it, imports from it, or carries code only it needs. A feature Studio wants goes in here as a general one the free path can use.
 - Studio reaches ue-mcp only through the `ue-mcp/daemon` export and the daemon's HTTP API, both versioned (`DAEMON_API_VERSION`, `EXTENSION_API_VERSION`). Change them additively, or bump the version.
@@ -58,7 +58,7 @@ The merge style follows the commit count, and writing five commits only to squas
 
 - Target **only** `tests/ue_mcp/ue_mcp.uproject`. Confirm the MCP connection via `project(get_status)` before running. If the editor is connected to anything else (the user's real project, another workspace), abort.
 - Smoke tests execute real mutations (create blueprints, delete assets, modify levels). A misrouted run against a real project can corrupt an active editor session.
-- <!-- count:bridgeActions -->1401<!-- /count --> bridge actions. Pass = every handler responds either with success or an expected parameter-validation error. Any timeout or `Unknown method` is a real failure.
+- <!-- count:bridgeActions -->1466<!-- /count --> bridge actions. Pass = every handler responds either with success or an expected parameter-validation error. Any timeout or `Unknown method` is a real failure.
 
 ### Generated files - one command
 
@@ -102,7 +102,7 @@ The merge style follows the commit count, and writing five commits only to squas
   - `scm`: headless, in a copy made into a throwaway git repository with a bare remote and the Git provider on.
   - `none` needs no editor; `lifecycle` runs only under `--lifecycle`.
   Tag a file by what it needs, proven by running it headless first. Never move a file to a heavier editor to hide a handler bug.
-- **Memory.** The runner reads free memory at launch, keeps `max(4 GB, 12%)` free for the rest of the machine, and starts only as many headless shards as fit beside the other editors (`EDITOR_PEAK_MB` in `scripts/live-shards.mjs`: about 3.6 GB headless, 4.6 GB render). Each editor waits for room before it starts. `--shards N` caps the headless count; it never raises it past what fits.
+- **Memory.** The runner reads free memory at launch, keeps `max(4 GB, 12%)` free for the rest of the machine, and starts only as many headless shards as fit beside the other editors (`EDITOR_PEAK_MB` in `scripts/live-shards.mjs`: about 3.6 GB headless, 4.6 GB render). Each editor waits for room before it starts. `--shards N` caps the headless count; it never raises it past what fits. `--max-editors N` (or `UE_MCP_LIVE_MAX_EDITORS`, which `npm run release` passes through) caps the editors of every kind running at once.
 - **An editor that dies** is reported with its cause from its own log (crash, quit, or no crash recorded), and the files it never ran go to a fresh editor. The file it died in stays a failure.
 - **Gates.** The run fails on any failed or skipped test, any file that did not run, or an editor that would not start or died. A test over its budget (`tests/live/budgets.json`, a default plus named exceptions) or a run over the wall-clock budget is a missed time goal: printed as a warning and recorded under `timeGoalsMissed` in `tests/.shards/last-run.json`, never a failure. Every run prints the 15 slowest tests.
 - **One shard:** `npm run test:live -- --shard r1`, with the shard names the run prints, or `--shard headless` for the headless queue. `--kinds a,b` runs only the files of those kinds. `--files a,b` runs only files whose path contains one of the strings. `--record-timing` on a full run rewrites the committed baseline.
@@ -183,7 +183,7 @@ Main and `release/*` take only pull requests that are up to date with them and w
    - Joined string (`items.join(" · ")`) must be ≤140 chars.
    - Style: concrete noun phrases naming features. **No sentences. No editorializing the value.** Match the historical voice (see prior releases on the GitHub releases page).
 
-2. **Binaries.** `npm run release` builds and uploads them. By hand: `npm run binaries:build` compiles the plugin's editor modules per installed engine in a host project kept under the temp folder between runs, so an unchanged plugin takes seconds and a cold one a few minutes, then `npm run binaries:upload` attaches the zips and manifest to the draft. `--engines 5.7,5.8` narrows the build; `UE_MCP_BINARY_ENGINES="5.4=D:/UE_5.4;5.5=..."` names engines outside the launcher's location. The publish job fails before npm when the draft does not carry `UE_MCP_Bridge-<version>-UE5.7-Win64.zip`, `-UE5.8-Win64.zip` and `UE_MCP_Bridge-<version>-manifest.json` (`scripts/release-binaries.mjs`).
+2. **Binaries.** `npm run release` builds and uploads them. By hand: `npm run binaries:build` compiles the plugin's editor modules per installed engine in a host project kept under the temp folder between runs, so an unchanged plugin takes seconds and a cold one a few minutes, then `npm run binaries:upload` attaches the zips and manifest to the draft. `--engines 5.7,5.8` narrows the build; `UE_MCP_BINARY_ENGINES="5.4=D:/UE_5.4;5.5=..."` names engines outside the launcher's location. Engines compile in parallel; `--serial`, or `UE_MCP_BINARY_SERIAL=1` set for `npm run release`, compiles one at a time on a machine short of memory. The publish job fails before npm when the draft does not carry `UE_MCP_Bridge-<version>-UE5.7-Win64.zip`, `-UE5.8-Win64.zip`, `-UE5.9-Win64.zip` and `UE_MCP_Bridge-<version>-manifest.json` (`scripts/release-binaries.mjs`).
 
 3. **CI validates, publishes and promotes** on the merge to main. If the headline frontmatter is missing or malformed, the publish job fails before npm publish runs. On success, the release page shows the body with frontmatter stripped, and the `landing/headline` commit status is posted automatically.
 
@@ -195,6 +195,10 @@ Release notes structure (below the frontmatter): **`## Features` / `## Fixes` / 
 - **Credit contributors** from `gh api repos/OWNER/REPO/compare/vPREV...vNEW --jq '.commits[].author.login'`, not from memory.
 
 `.github/RELEASE_TEMPLATE.md` is the skeleton, `.github/PULL_REQUEST_TEMPLATE.md` collects the notes line per PR.
+
+### MCP registry listing
+
+`server.json` describes the server to the official MCP registry (registry.modelcontextprotocol.io). `npm run generate` stamps its version and description from `package.json`, and `tests/unit/artifact-consistency.test.ts` fails when they differ. The registry matches `mcpName` in the published `package.json` against its `name`, so a version can be listed only after npm has it. Listing it takes an interactive GitHub sign-in, so the maintainer runs it by hand from the repo root: `mcp-publisher login github`, then `mcp-publisher publish`.
 
 ### Prereleases
 

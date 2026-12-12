@@ -1,12 +1,16 @@
+---
+description: "Recording, replaying and observing Play-In-Editor sessions with the pie tool, driving input on any player, and running multiplayer acceptance scenarios."
+---
+
 # PIE testing
 
 The `pie` tool records, replays and observes Play-In-Editor sessions, drives input on any player, runs multiplayer acceptance scenarios and turns a recording into a test that verifies a fix. It is built into ue-mcp. Starting PIE itself is `editor(play_in_editor)`.
 
 ## Where PIE plays
 
-Every PIE launch the bridge makes (`editor(play_in_editor)`, `replay_run`, `test_run`, script runs, acceptance runs and the PIE Studio panel buttons) plays where the editor's Play button would: the play mode last chosen in the Play menu, which is the active level viewport by default. `editor(configure_pie, playMode=viewport|new_window|standalone)` changes it for the Play button and the bridge alike, and `editor(get_pie_config)` reads it. With no visible level viewport the engine opens a new window instead. Standalone runs the game as a separate process with no PIE world in the editor, so actions that drive the PIE world play in the viewport when it is set. Each launch reports `playMode`, `playModeRequested` and, when they differ, `playModeNote`.
+Every PIE launch the bridge makes (`editor(play_in_editor)`, `replay_run`, `test_run`, Playtest Hub runs, acceptance runs and the PIE Studio panel buttons) plays where the editor's Play button would: the play mode last chosen in the Play menu, which is the active level viewport by default. `editor(configure_pie, playMode=viewport|new_window|standalone)` changes it for the Play button and the bridge alike, and `editor(get_pie_config)` reads it. With no visible level viewport the engine opens a new window instead. Standalone runs the game as a separate process with no PIE world in the editor, so actions that drive the PIE world play in the viewport when it is set. Each launch reports `playMode`, `playModeRequested` and, when they differ, `playModeNote`.
 
-For step-by-step test scripts with automatic and manual verdicts, see [Test scripts](pie-scripts.md).
+For playtests built from recorded clips, with automatic and manual checks, see [Playtest Hub](hub.md).
 
 Three systems run independently and can all run in the same PIE session:
 
@@ -21,7 +25,7 @@ Stock Unreal is not deterministic. Chaos physics does not reproduce across runs,
 - Input replay (`replay_arm`, `replay_run`) re-injects the recorded input and measures how far the world drifted. It reproduces bugs that are a function of input and a seed. Heavy drift usually means the bug depends on state the recording did not capture.
 - `replay_state` replays recorded transforms with nothing simulated, so it is exact.
 - The durable reproduction unit is a reproduction test (`test_scaffold`, `test_run`), not a recording.
-- `fixed_timestep=true` on replay uses a fixed `1/pin_fps` delta. Runs become more reproducible, not fully deterministic.
+- `fixed_timestep=true` on replay steps each frame to the game time of the recording's next row, so every replayed frame lands where a recorded one did; without a recording to follow it uses a fixed `1/pin_fps` delta. Runs become more reproducible, not fully deterministic.
 
 What replay holds constant: the same Enhanced Input values at the same times, the same `t.MaxFPS` pin (restored when the session ends), the same `FMath::RandInit(seed)`, and CPU throttling suppressed for the session. What it does not: particles, Niagara, behavior trees, physics, and anything with its own `FRandomStream` or wall-clock time. `drift.json` reports how far a run diverged as numbers.
 
@@ -109,7 +113,9 @@ The response contains `viewLocation`, `viewRotation`, `viewDirection`, `playerIn
 
 Recording starts on BeginPIE and finalizes on EndPIE. It discovers Enhanced Input actions from event bindings and active mapping contexts, including actions added after the pawn attaches. Per frame it writes pawn location, rotation, velocity and `speed2d`, the active montage and section, every input action value with `_pressed` and `_released` edges, labelled markers, and per-frame performance (game, render and GPU ms, memory). Velocity comes from `UCharacterMovementComponent` when present, then `GetVelocity()`, physics velocity, and position delta as fallbacks, so any `APawn` works.
 
-`record_arm` can also track reflection paths and subsystem values (`track_values`: a path on the pawn, `<Actor>.<path>` for a level actor named by label, name or class, `sub:<Class>.<path>` for a subsystem), actor positions (`track_actors`), and skeletal bone or socket channels: `bone:<BoneOrSocket>.<channel>` in world space or `bonecs:<BoneOrSocket>.<channel>` in component space, with channels `x|y|z`, `pitch|yaw|roll` and `scalex|scaley|scalez`. Component space does not move when the actor does, which is what an animation assertion usually wants. A bone that the mesh does not have is absent from the row rather than sampled as zero.
+`recording.csv` holds each action's final value, after its modifiers and triggers. `sequence.json` holds the raw value that reached the action instead: the keys mapped to it combined, after each mapping's own modifiers (such as Negate on S for a move), before the action's modifiers and triggers. A replay feeds that value back, so the action's modifiers and triggers run once, as they did for the player. The manifest says so with `input_values: "raw"`; a recording without it holds final values in its sequence, and replaying it runs an action's modifiers and triggers a second time.
+
+`record_arm` can also track reflection paths and subsystem values (`track_values`: a path on the pawn, `<Actor>.<path>` for a level actor named by label, name or class, `sub:<Class>.<path>` for a subsystem), actor positions (`track_actors`), and skeletal bone or socket channels: `bone:<BoneOrSocket>.<channel>` in world space or `bonecs:<BoneOrSocket>.<channel>` in component space, with channels `x|y|z`, `pitch|yaw|roll` and `scalex|scaley|scalez`. Component space does not move when the actor does, which is what an animation assertion usually wants. A bone that the mesh does not have is absent from the row rather than sampled as zero. `bb:<Actor>.<Key>` samples a blackboard key on the AI controller of a level actor (the pawn or the controller itself): bool, int, float and enum keys as their value, object and class keys as 1 when set, and vector or rotator keys by channel (`bb:Guard.Target.x`). With `track_actors` for positions, this gives an NPC's memory and motion over time in one CSV.
 
 Every `track_values` path is checked when the pawn attaches. A path that does not end at a number (a struct such as `Velocity` or `RelativeRotation`, or a name that does not resolve) is still written as a column, but the manifest lists its type as `unresolved` and a warning names the failing segment: name a numeric field instead, such as `Velocity.X`. The same goes for an `actions` entry the player has no binding or mapping for. `record_status`, `record_stop` and the manifest carry these as `warnings`.
 
@@ -142,7 +148,7 @@ Every `track_values` path is checked when the pawn attaches. A path that does no
 | `replay_stop` | Stop and finalize the drift report |
 | `replay_status` | State, step progress, elapsed time, drift maxima, `last_result` |
 
-Replay drives the sequence through `UEnhancedInputLocalPlayerSubsystem::InjectInputForAction` and teleports the pawn to its frame 0 position first. When the replayed player is a net client, the teleport moves the server's pawn for that player as well, so both start from the recorded position; `replay_status.start_alignment` says where it landed (`authority`, `server and client (<pawn>)`, or `not moved` with the reason, when the server runs outside the editor process). Re-arming in the same session stops the running replay, teleports again and restarts. The source is one of `recording_id`, `sequence_path` or inline `steps`.
+Replay drives the sequence through `UEnhancedInputLocalPlayerSubsystem::InjectInputForAction` and teleports the pawn to its frame 0 position first. Input steps are fed before the actors tick, with the value due at that frame's game time, so each value is processed on the frame the recording read it rather than one frame later. The replay's clock starts on the frame after the pawn attaches, the frame the recording's first row was taken on, so a long first frame when PIE starts does not shift the steps. When the replayed player is a net client, the teleport moves the server's pawn for that player as well, so both start from the recorded position; `replay_status.start_alignment` says where it landed (`authority`, `server and client (<pawn>)`, or `not moved` with the reason, when the server runs outside the editor process). Re-arming in the same session stops the running replay, teleports again and restarts. The source is one of `recording_id`, `sequence_path` or inline `steps`.
 
 | Param | Default | Notes |
 |-------|---------|-------|
@@ -151,7 +157,7 @@ Replay drives the sequence through `UEnhancedInputLocalPlayerSubsystem::InjectIn
 | `time_scale` | `1.0` | Global time dilation; `0.01` is 1% speed |
 | `settle_ms` | sequence (500) | Delay after pawn attach before the first step |
 | `pin_fps` | sequence `sample_hz` | `t.MaxFPS` pin; `0` skips it |
-| `fixed_timestep` | `false` | Fixed `1/pin_fps` delta |
+| `fixed_timestep` | `false` | Fixed deltas: each frame steps to the recording's next row, or `1/pin_fps` with no recording to follow |
 | `apply_rng_seed` | `true` | Reapply the sequence's seed |
 | `record_drift` | `true` | Write `drift.json` when replaying a known recording |
 | `auto_stop_pie` | `false` (`true` for `replay_run`) | Stop PIE when the sequence completes |
@@ -162,7 +168,7 @@ Replay drives the sequence through `UEnhancedInputLocalPlayerSubsystem::InjectIn
 | `drift_thresholds` | `{ position_cm: 5, rotation_deg: 2, velocity_cms: 25 }` | Cutoffs for `frames_over_threshold`; also `tracked_default` and a per-path `tracked` map |
 | `start_when` | none | Hold the steps until the player can act; see below. Replaces `settle_ms` |
 
-Drift is compared by time. Steps fire `settle_ms` after the pawn attaches, so the replayer takes the settle delay off its clock and compares each frame with the source row at the same offset from the start of the recording. `drift.json` records `alignment`, `replay_offset_ms`, and `input_onset` (when the first input step fired on each timeline, and the `offset_ms` between them), so a timing offset is reported apart from drift. Each entry in `frames_over_threshold` has the replay `frame`, the `source_frame` it was compared with, its `time`, and signed `position_delta` and `velocity_delta` (replay minus source). The replay trajectory is written to `replay.csv` beside `drift.json`, on the source's timeline with the same columns as `recording.csv`; `replay_status.last_result.replay_csv_path` names it.
+Drift is compared by time. Steps fire `settle_ms` after the pawn attaches, so the replayer takes the settle delay off its clock and compares each frame with the source at the same offset from the start of the recording, its pawn state interpolated between the two rows either side. `drift.json` records `alignment`, `replay_offset_ms`, and `input_onset` (when the first input step fired on each timeline, and the `offset_ms` between them), so a timing offset is reported apart from drift. Each entry in `frames_over_threshold` has the replay `frame`, the `source_frame` it was compared with, its `time`, and signed `position_delta` and `velocity_delta` (replay minus source). The replay trajectory is written to `replay.csv` beside `drift.json`, on the source's timeline with the same columns as `recording.csv`; `replay_status.last_result.replay_csv_path` names it.
 
 A spawn intro whose length varies between runs (the pawn falls, lands, and ignores input until a cinematic ends) shifts every step that is timed from attach. `start_when` waits for the player instead:
 
@@ -183,10 +189,11 @@ Steps in `sequence.json`:
 { "type": "mark",       "delay_ms": 1500, "label": "enemy spawned" }
 { "type": "console",    "delay_ms": 6000, "command": "stat fps" }
 { "type": "capture",    "delay_ms": 5000, "name": "boss_intro" }
+{ "type": "capture",    "delay_ms": 5500, "name": "boss_hud", "include_ui": true }
 { "type": "ui_input",   "delay_ms": 7200, "event": "mouse_down", "x": 0.4213, "y": 0.6012, "button": "LeftMouseButton" }
 ```
 
-`delay_ms` is cumulative from sequence start, scheduled against time since pawn attach plus `settle_ms`. Tape values are `0.5` (Axis1D), `[0.5, 0.3]` (Axis2D) or `[0.1, 0.2, 0.3]` (Axis3D). Tape entries are spaced `1/sample_hz` apart on the PIE world clock, so a frame rate below `sample_hz` skips entries instead of stretching the tape. The recorder resamples each tape at `sample_hz` from the frames it captured, so the tape keeps the recorded timing at any frame rate.
+`delay_ms` is cumulative from sequence start, scheduled against time since pawn attach plus `settle_ms`. Tape values are `0.5` (Axis1D), `[0.5, 0.3]` (Axis2D) or `[0.1, 0.2, 0.3]` (Axis3D). Tape entries are spaced `1/sample_hz` apart on the PIE world clock, so a frame rate below `sample_hz` skips entries instead of stretching the tape. The recorder resamples each tape at `sample_hz` from the frames it captured, so the tape keeps the recorded timing at any frame rate. A `capture` saves the 3D frame only unless it has `"include_ui": true`, which saves the composited game viewport with the HUD and every widget added to the viewport.
 
 ### Cursor and UI input
 
@@ -230,7 +237,7 @@ Unreal Insights traces are `editor(start_trace)` and `editor(stop_trace)`.
 
 A predicate binds a channel or event to an operator under a temporal quantifier: `{name, channel|event, op, value|min+max|tol, hold, from_s, to_s, within_s, after_event, severity}`. Operators are `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `approx`, `between`, `changed`, `increased`, `decreased` and `crossed`. `hold` is `always`, `never`, `eventually`, `at_end` or `once_then_always`. Channels are series columns (`pos_z`, `speed2d`, `game_ms`), tracked values by path (`t:Boss.Health`) and the pseudo-channels `$errors`, `$warnings`, `$frame` and `$time`. Events are `montage`, `marker` and `error`.
 
-A scenario file's `act` list (kinds `replay`, `inject_tape`, `drive`, `goto`, `face`, `follow` and `call`) is written by `scenario_scaffold` and checked by `scenario_validate`, but no action runs it. Its arrange entries (`spawn`, `set`, `call`) run as a test script step's `arrange`, and `uat_run`'s step actions as its `act`. See [Arrange and act](pie-scripts.md#arrange-and-act).
+A scenario file's `act` list (kinds `replay`, `inject_tape`, `drive`, `goto`, `face`, `follow` and `call`) is written by `scenario_scaffold` and checked by `scenario_validate`, but no action runs it.
 
 ### Observation profiles
 
@@ -344,7 +351,7 @@ Each remote player keeps the results of its newest 256 relayed requests, so `rem
 }
 ```
 
-Step actions, each with `client`: `tape {action, values, hz}` (`hz` default 60, entries spaced `1/hz` apart on the world clock), `press {action, frames}`, `hold {action, value, ms}`, `inject {action, value}`, `console "cmd"`, `place {at, offset, face}` or `place {location, yaw}`, and `capture` (a label or `true`); plus `key {key, event}` or `key {text}` (Slate input to the run's own player, so `client` must be 0) and `wait_ms`. `place` teleports the player's pawn on the server, to the nearest free spot within 360 units when the exact one is taken, and turns it on its own machine; the step fails if the client never confirms the turn. `capture` saves that player's view as a JPEG, embedded next to its step in `report.md`.
+Step actions, each with `client`: `tape {action, values, hz}` (`hz` default 60, entries spaced `1/hz` apart on the world clock), `press {action, frames}`, `hold {action, value, ms}`, `inject {action, value}`, `console "cmd"`, `place {at, offset, face, facePitch}` or `place {location, yaw}`, and `capture` (a label, `true`, or `{name, include_ui}`); plus `key {key, event}` or `key {text}` (Slate input to the run's own player, so `client` must be 0) and `wait_ms`. `place` teleports the player's pawn on the server, to the nearest free spot within 360 units when the exact one is taken, and turns it on its own machine; the step fails if the client never confirms the turn. With `face` (the default), the pawn turns by yaw and the view also pitches to look from the pawn's eye at the centre of the target's colliding, visible components, so a trace from a first-person camera lands on a low or high target; `facePitch: false` keeps the view level. `capture` saves that player's view as a JPEG, embedded next to its step in `report.md`; with `include_ui: true` it saves the run's own player's composited viewport, HUD and UMG widgets included, so `client` must be 0.
 
 `expect` rules take `min` and `max` match counts, and `since: "run"` judges every line since PIE started instead of only the step's own lines. By default a rule reads only lines logged after its step began, so a line printed before the step, or one printed every 10 s against a 4 s `window_ms`, is not seen; use `since: "run"` or a longer window. A pattern that is not a valid regex is refused when the scenario is loaded. A missed expectation's detail names how many lines it searched and, when the line was logged earlier in the run, how many times and an example. A step passes when every expectation is met and no `forbid` pattern matched in its window. It ends early once its expectations are met unless it forbids something, in which case it watches the whole window.
 
@@ -360,6 +367,26 @@ Step actions, each with `client`: `tape {action, values, hz}` (`hz` default 60, 
 | `session_log` | The paged raw log, filtered by verbosity, category or substring; messages past `max_message_chars` (default 500) are cut and marked `truncated` |
 
 Both session actions default to the live or most recent session; pass `session` to read a finished one from `Saved/MCPSessions/`. Actor and subsystem properties are `editor(get_object_properties, world="pie")` (`target="subsystem"` with `subsystemClass`) and `editor(get_runtime_values)`.
+
+### Live streaming
+
+The editor streams PIE, the level viewport or the whole editor over Pixel Streaming 2, the WebRTC streaming plugin that ships with the engine. Video goes peer to peer to each viewer; the signalling server, which you supply, only carries the connection offers.
+
+| Action | Purpose |
+|--------|---------|
+| `stream_start` | Connect a streamer to `signallingUrl` (ws:// or wss://) as `streamerId` (default `ue-mcp`), streaming `source`: `pie` (default), `level_viewport` or `editor`. `codec` (H264, VP8, VP9, AV1), `fps` (default 30), `maxBitrateKbps` (default 4000) and `resolution` (such as `1280x720`) shape the stream |
+| `stream_status` | Whether streaming is available, and the running stream's settings, `signallingConnected` and `connectedPeers` |
+| `stream_stop` | Stop the stream; calling it again does nothing |
+
+With `source="pie"` the streamer is connected to signalling only while PIE runs. Called with no PIE running, `stream_start` returns `armed: true` and `streaming: false`; the streamer connects when PIE starts and disconnects when it ends, every session until `stream_stop`, so a viewer can tell a waiting stream from a live one. `signallingUrl` reaches the streamer exactly as given, so a secret in its path is kept.
+
+Requirements:
+
+- Pixel Streaming 2 enabled in the project. `stream_start` refuses until it is, naming `project(enable_plugin, pluginName="PixelStreaming2")` and the restart that follows.
+- UE 5.7 or later.
+- An editor that renders. An offscreen editor (`editor(start_editor, window="offscreen")`) streams with no window on screen and needs no extra launch arguments; a `-nullrhi` editor cannot stream. `resolution` resizes an offscreen editor's window, and fixes the level viewport's size when that is the source; a visible editor's window is left alone.
+
+Pixel Streaming 2 also streams every PIE session to a local signalling server by default (`PixelStreaming2.Editor.AutoStreamPIE`). `stream_start` turns that off while its own stream runs. To turn it off for good, set `PixelStreaming2.Editor.AutoStreamPIE=0` under `[SystemSettings]` in the project's `DefaultEngine.ini`.
 
 ### Rendering validation in PIE
 

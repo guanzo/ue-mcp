@@ -39,12 +39,14 @@ import { loadFlowConfig } from "../flow/loader.js";
 import { createFlowTool } from "../flow/flow-tool.js";
 import { resolveLockingConfig, type LockingConfig } from "../dispatch/locking.js";
 import { resolveLeaseConfig } from "../dispatch/leases.js";
+import { resolveDisruptionConfig } from "../dispatch/disruption.js";
+import { SESSION_ID } from "../dispatch/lock-owner.js";
 import { collapsingEnvWarnings } from "../config/session-env.js";
 import { checkPluginFreshness } from "../editor/bridge-freshness.js";
 import { unionSurface } from "../sessions/session-surface.js";
 import { registeredUnion } from "../surface/registered-surface.js";
 import { packageVersion } from "../core/package-root.js";
-import { SessionLoads, type SessionLoad } from "../sessions/session-load.js";
+import { flowContribution, SessionLoads, type SessionLoad } from "../sessions/session-load.js";
 import type { ContextStrategy } from "../config/context-strategy.js";
 import { checkpointsFor } from "../checkpoints/service.js";
 
@@ -240,6 +242,11 @@ export async function createRuntime(projectArgs: string[]): Promise<Runtime> {
   // Asset leases for agents sharing this server's editors. The mode is the
   // first project's, like every process-level choice.
   sessions.leases.config = resolveLeaseConfig(project.config.leases);
+  // Consent before a session stops, restarts, rebuilds or patches the editor
+  // the others are using (#2075). A session's leases are the work it touched.
+  sessions.disruptions.config = resolveDisruptionConfig(project.config.disruption);
+  sessions.disruptions.processId = SESSION_ID;
+  sessions.disruptions.touched = (id) => sessions.leases.list().filter((l) => l.holder === id).map((l) => l.path);
 
   // One task registry and guard pipeline per session, built from its own graph.
   await loads.finishStartup();
@@ -262,10 +269,7 @@ export async function createRuntime(projectArgs: string[]): Promise<Runtime> {
   }
 
   // ── Flow tool: ue-mcp.yml is reloaded on every call ─────────────
-  const initialLoad = loadFlowConfig(primaryLoad.surface.tools, primaryLoad.configDir, {
-    tasks: primaryLoad.pluginLoad.taskDefs,
-    flows: primaryLoad.pluginLoad.flowDefs,
-  });
+  const initialLoad = loadFlowConfig(primaryLoad.surface.tools, primaryLoad.configDir, flowContribution(primaryLoad));
   info("flow", `ue-mcp.yml loaded - ${Object.keys(initialLoad.config.flows).length} flow(s), ${Object.keys(initialLoad.config.tasks).length} custom task(s)`);
 
   // Resolved from the addressed editor: a flow declared in one project's
@@ -361,6 +365,15 @@ export async function createRuntime(projectArgs: string[]): Promise<Runtime> {
       flow: { tool: flowTool, ctx: baseCtx },
       ...(opts.access ? { access: () => opts.access! } : {}),
       ...(opts.loadView ? { loadView: opts.loadView } : {}),
+      ...(opts.session
+        ? {
+            leaseHolder: () => ({
+              id: opts.session!.id,
+              label: opts.session!.label ?? opts.session!.id,
+              ...(opts.session!.parent ? { parent: opts.session!.parent } : {}),
+            }),
+          }
+        : {}),
     };
   };
 
