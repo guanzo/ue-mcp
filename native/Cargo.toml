@@ -32,7 +32,7 @@ windows-sys = { version = "0.59", features = [
 
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+# Thin, parallel link-time optimization: a full single-unit pass makes builds about three times slower for little gain.
+lto = "thin"
 panic = "abort"
 strip = true
