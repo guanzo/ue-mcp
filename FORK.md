@@ -13,6 +13,9 @@ This is db-lyon/ue-mcp with two Windows memory savings. Everything else is upstr
 - `src/editor/native-dialogs.ts`: uses `ue-mcp-dialogs.exe` for the scan and the press when it is present;
   `UE_MCP_NATIVE_DIALOG_HELPER=powershell` forces the old scripts.
 - `package.json`: ships `native/win32-x64`.
+- `native/ue-mcp-idle.py`: every 15 min (`ue-mcp-idle` in `~/.agents/config/jobs.toml`, Windows Python) stops
+  a daemon seen twice in a row with no client, no call in flight and no editor attached. The daemon's own 30-min
+  idle exit also counts open event streams as busy, so a daemon could sit for hours.
 
 The native shim starts daemons with the same command the JS shim does (`node dist/index.js daemon run
 <uproject>` from this package, or `npx ue-mcp@<bridge version>` for a newer binary bridge) and reads the same
@@ -41,7 +44,7 @@ An MCP client then runs `%APPDATA%\npm\node_modules\ue-mcp\native\win32-x64\ue-m
 
 ## Following upstream
 
-`native/sync-upstream.sh check` runs daily from pm2 (`ue-mcp-fork-sync` in `~/.agents/config/jobs.wsl.config.js`).
+`native/sync-upstream.sh check` runs daily from pm2 (`ue-mcp-fork-sync` in `~/.agents/config/jobs.toml`).
 When upstream has a stable release (vX.Y.Z, no betas) this branch lacks, it queues `sync-upstream.sh run` as a
 jobq job with `--brief`: merge, build, both checks, install, push, and a summary.md the morning brief reports. A
 failure resets the branch, leaves the install alone and records the tag in `.local/sync-upstream/failed`, so it isn't
